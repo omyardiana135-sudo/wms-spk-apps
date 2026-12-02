@@ -254,6 +254,7 @@ function listTeamMessages_(limit) {
     .reverse();
 }
 
+// Chat mutations run under the script lock acquired by executeAction_.
 function saveTeamMessage_(message) {
   if (!message || typeof message !== 'object') return { ok: false, error: 'Data pesan tidak valid.' };
   var id = String(message.id || '').trim();
@@ -266,23 +267,17 @@ function saveTeamMessage_(message) {
   var time = message.time ? String(message.time) : new Date().toISOString();
   var readBy = Array.isArray(message.readBy) ? message.readBy.map(function (userId) { return String(userId); }).filter(Boolean) : [];
   if (readBy.indexOf(senderId) === -1) readBy.push(senderId);
-  var lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    var sheet = teamMessagesSheet_();
-    var lastRow = sheet.getLastRow();
-    if (lastRow > 1) {
-      var existingRows = sheet.getRange(2, 1, lastRow - 1, 6).getValues();
-      for (var i = 0; i < existingRows.length; i++) {
-        if (String(existingRows[i][0]) === id) return { ok: true, message: teamMessageFromRow_(existingRows[i]) };
-      }
+  var sheet = teamMessagesSheet_();
+  var lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    var existingRows = sheet.getRange(2, 1, lastRow - 1, 6).getValues();
+    for (var i = 0; i < existingRows.length; i++) {
+      if (String(existingRows[i][0]) === id) return { ok: true, message: teamMessageFromRow_(existingRows[i]) };
     }
-    var saved = { id: id, senderId: senderId, senderName: senderName, text: text, time: time, readBy: readBy };
-    sheet.appendRow([id, senderId, senderName, text, time, JSON.stringify(readBy)]);
-    return { ok: true, message: saved };
-  } finally {
-    lock.releaseLock();
   }
+  var saved = { id: id, senderId: senderId, senderName: senderName, text: text, time: time, readBy: readBy };
+  sheet.appendRow([id, senderId, senderName, text, time, JSON.stringify(readBy)]);
+  return { ok: true, message: saved };
 }
 
 function markTeamMessagesRead_(userId, messageIds) {
@@ -293,27 +288,21 @@ function markTeamMessagesRead_(userId, messageIds) {
     var id = String(messageId || '').trim();
     if (id) ids[id] = true;
   });
-  var lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    var sheet = teamMessagesSheet_();
-    var lastRow = sheet.getLastRow();
-    if (lastRow < 2) return { ok: true, messages: [] };
-    var rows = sheet.getRange(2, 1, lastRow - 1, 6).getValues();
-    var messages = [];
-    rows.forEach(function (row, index) {
-      if (!ids[String(row[0] || '')]) return;
-      var message = teamMessageFromRow_(row);
-      if (message.readBy.indexOf(userId) === -1) {
-        message.readBy.push(userId);
-        sheet.getRange(index + 2, 6).setValue(JSON.stringify(message.readBy));
-      }
-      messages.push(message);
-    });
-    return { ok: true, messages: messages };
-  } finally {
-    lock.releaseLock();
-  }
+  var sheet = teamMessagesSheet_();
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return { ok: true, messages: [] };
+  var rows = sheet.getRange(2, 1, lastRow - 1, 6).getValues();
+  var messages = [];
+  rows.forEach(function (row, index) {
+    if (!ids[String(row[0] || '')]) return;
+    var message = teamMessageFromRow_(row);
+    if (message.readBy.indexOf(userId) === -1) {
+      message.readBy.push(userId);
+      sheet.getRange(index + 2, 6).setValue(JSON.stringify(message.readBy));
+    }
+    messages.push(message);
+  });
+  return { ok: true, messages: messages };
 }
 
 function ensureAllSheetsExist_(ss) {

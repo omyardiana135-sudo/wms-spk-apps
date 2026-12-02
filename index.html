@@ -559,7 +559,10 @@
         <div class="text-[10px] font-mono-code uppercase tracking-wider text-blue-300">Team Chat</div>
         <div id="team-chat-title" class="text-sm font-bold truncate">Percakapan Internal Tim</div>
       </div>
-      <button type="button" onclick="closeTeamChat()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-sm cursor-pointer" aria-label="Tutup percakapan">&times;</button>
+      <div class="flex items-center gap-1">
+        <button type="button" id="team-chat-email-btn" onclick="composeTeamEmail()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center cursor-pointer" aria-label="Buka aplikasi email" title="Buka aplikasi email"></button>
+        <button type="button" onclick="closeTeamChat()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-sm cursor-pointer" aria-label="Tutup percakapan">&times;</button>
+      </div>
     </header>
     <div id="team-chat-body" class="p-3 space-y-2.5"></div>
   </section>

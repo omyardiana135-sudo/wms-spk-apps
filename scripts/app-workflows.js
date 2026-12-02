@@ -18,6 +18,8 @@
       ]
     };
 
+    var pendingVendorImport = null;
+
     function getVendorEvaluationCriteria(category) {
       return VENDOR_EVALUATION_CRITERIA[category] || [];
     }
@@ -240,31 +242,70 @@
       };
     }
 
+    function getVendorPresetValues(metric, score) {
+      var index = [100, 80, 60, 40, 20].indexOf(Number(score));
+      if (index < 0) return {};
+      var presets = {
+        quantity: [{ orderedQty: 100, receivedQty: 100 }, { orderedQty: 100, receivedQty: 98 }, { orderedQty: 100, receivedQty: 95 }, { orderedQty: 100, receivedQty: 90 }, { orderedQty: 100, receivedQty: 89 }],
+        deliveryDelay: [0, 1, 2, 3, 4].map(function(value) { return { lateDays: value }; }),
+        quality: [0, 1, 2, 4, 6].map(function(value) { return { totalReceived: 100, rejectedQty: value }; }),
+        price: [10000, 10200, 10500, 11000, 11100].map(function(value) { return { previousPrice: 10000, currentPrice: value }; }),
+        returns: [[1, 3], [2, 5], [3, 7], [5, 10], [6, 11]].map(function(value) { return { responseDays: value[0], resolutionDays: value[1] }; }),
+        warranty: [{ warrantyStatus: 'COMPLIANT', claimDays: 3 }, { warrantyStatus: 'COMPLIANT', claimDays: 5 }, { warrantyStatus: 'COMPLIANT', claimDays: 7 }, { warrantyStatus: 'COMPLIANT', claimDays: 8 }, { warrantyStatus: 'NONCOMPLIANT', claimDays: 0 }],
+        documents: [100, 95, 90, 80, 79].map(function(value) { return { completeDocs: value, requiredDocs: 100 }; })
+      };
+      return presets[metric] ? presets[metric][index] : {};
+    }
+
+    function applyVendorPreset(index) {
+      var category = $('ve-category').value;
+      var item = getVendorEvaluationCriteria(category)[index];
+      var preset = $('ve-preset-' + index);
+      if (!item || !preset || !preset.value) return;
+      var values = getVendorPresetValues(item.metric, preset.value);
+      Object.keys(values).forEach(function(key) {
+        var input = $('ve-input-' + index + '-' + key);
+        if (input) input.value = String(values[key]);
+      });
+      updateVendorEvaluationScore();
+    }
+
+    function markVendorPresetCustom(index) {
+      var preset = $('ve-preset-' + index);
+      if (preset) preset.value = '';
+      updateVendorEvaluationScore();
+    }
+
     function renderVendorEvaluationInputs(item, index) {
       if (item.metric === 'manual') {
         var options = [100, 80, 60, 40, 20].map(function(score) {
           var label = { 100: 'Sangat Baik', 80: 'Baik', 60: 'Cukup', 40: 'Di bawah rata-rata', 20: 'Buruk' }[score];
           return '<option value="' + score + '">' + score + ' — ' + label + C_TAG + 'option>';
         }).join('');
-        return '<select id="ve-input-' + index + '-score" required onchange="updateVendorEvaluationScore()" class="w-full min-w-[180px] rounded-lg border px-2 py-2 bg-white"><option value="">Pilih nilai' + C_TAG + 'option>' + options + C_TAG + 'select>';
+        return '<select id="ve-input-' + index + '-score" required onchange="updateVendorEvaluationScore()" class="w-full min-w-[180px] rounded-lg border px-2 py-2 bg-white">' + options + C_TAG + 'select>';
       }
-      return '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">' + item.inputFields.map(function(field) {
+      var defaults = getVendorPresetValues(item.metric, 100);
+      var presetOptions = [100, 80, 60, 40, 20].map(function(score) {
+        return '<option value="' + score + '">' + score + ' — ' + esc(item.scores[score]) + C_TAG + 'option>';
+      }).join('');
+      return '<label class="block mb-2 text-[10px] font-semibold">Pilihan cepat (nilai contoh)<select id="ve-preset-' + index + '" onchange="applyVendorPreset(' + index + ')" class="mt-1 w-full rounded-lg border bg-white px-2 py-2">' + presetOptions + '<option value="">Data aktual / khusus' + C_TAG + 'option>' + C_TAG + 'select>' + C_TAG + 'label>' +
+        '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">' + item.inputFields.map(function(field) {
         var inputId = 've-input-' + index + '-' + field.key;
         if (field.type === 'select') {
-          return '<label class="block text-[10px] font-semibold">' + esc(field.label) + '<select id="' + inputId + '" required onchange="updateVendorEvaluationScore()" class="mt-1 w-full min-w-[190px] rounded-lg border bg-white px-2 py-2"><option value="">Pilih status' + C_TAG + 'option>' + field.options.map(function(option) {
-            return '<option value="' + esc(option.value) + '">' + esc(option.label) + C_TAG + 'option>';
+          return '<label class="block text-[10px] font-semibold">' + esc(field.label) + '<select id="' + inputId + '" required onchange="markVendorPresetCustom(' + index + ')" class="mt-1 w-full min-w-[190px] rounded-lg border bg-white px-2 py-2"><option value="">Pilih status' + C_TAG + 'option>' + field.options.map(function(option) {
+            return '<option value="' + esc(option.value) + '"' + (defaults[field.key] === option.value ? ' selected' : '') + '>' + esc(option.label) + C_TAG + 'option>';
           }).join('') + C_TAG + 'select>' + C_TAG + 'label>';
         }
         var required = item.metric === 'warranty' && field.key === 'claimDays' ? '' : ' required';
-        return '<label class="block text-[10px] font-semibold">' + esc(field.label) + '<input id="' + inputId + '" type="number" min="0" step="' + (field.step || 'any') + '"' + required + ' oninput="updateVendorEvaluationScore()" class="mt-1 w-full min-w-[110px] rounded-lg border px-2 py-2" /></label>';
+        return '<label class="block text-[10px] font-semibold">' + esc(field.label) + '<input id="' + inputId + '" type="number" min="0" step="' + (field.step || 'any') + '" value="' + esc(defaults[field.key]) + '"' + required + ' oninput="markVendorPresetCustom(' + index + ')" class="mt-1 w-full min-w-[110px] rounded-lg border px-2 py-2" /></label>';
       }).join('') + C_TAG + 'div>';
     }
 
     function renderVendorEvaluationCriteria(category) {
       var criteria = getVendorEvaluationCriteria(category);
       var serviceNote = category === 'JASA'
-        ? et('div', 'mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-900', 'PDF indikator tidak menetapkan rumus angka untuk Jasa. Pilih nilai 20–100 secara manual; bobot tetap ditentukan sistem.')
-        : et('div', 'mb-3 rounded-xl border border-blue-200 bg-blue-50 p-3 text-blue-900', 'Isi data aktual pada setiap indikator. Sistem menampilkan persentase/hasil aktual dan menetapkan nilai indikator mengikuti rentang pada PDF.');
+        ? et('div', 'mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-900', 'Nilai awal Jasa adalah contoh sangat baik. Periksa dan pilih nilai sesuai kondisi aktual; bobot ditentukan sistem.')
+        : et('div', 'mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-900', 'Pilihan awal dan angka adalah contoh kondisi sesuai, bukan data aktual. Pilih kondisi atau ubah setiap angka sesuai bukti sebelum menyimpan.');
       return serviceNote + '<div class="overflow-x-auto"><table class="w-full text-left"><thead><tr class="border-b bg-slate-50"><th>No</th><th>Kriteria &amp; indikator</th><th>Input aktual</th><th>Hasil indikator / nilai</th><th>Bobot</th><th>Nilai berbobot</th></tr></thead><tbody class="divide-y">' +
         criteria.map(function(item, index) {
           return '<tr>' +
@@ -284,11 +325,15 @@
 
     function updateVendorEvaluationCategory() {
       var category = $('ve-category').value;
+      var type = $('ve-type');
+      if (type && category === 'JASA' && type.value === 'Bahan baku') type.value = 'Jasa transportasi';
+      else if (type && category === 'BARANG' && type.value === 'Jasa transportasi') type.value = 'Bahan baku';
       $('ve-criteria').innerHTML = renderVendorEvaluationCriteria(category);
       updateVendorEvaluationScore();
     }
 
     function updateVendorEvaluationScore() {
+      if ($('ve-reviewed')) $('ve-reviewed').checked = false;
       var category = $('ve-category');
       var body = $('ve-criteria');
       if (!category || !body) return;
@@ -389,15 +434,23 @@
             et('div', 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3',
                 et('div', '', '<label class="mb-1 block font-semibold">Vendor dari Master Data' + C_TAG + 'label><select id="ve-supplier" required class="w-full rounded-xl border bg-white px-3 py-2"><option value="">Pilih vendor terdaftar' + C_TAG + 'option>' + suppliers + C_TAG + 'select>' + (state.suppliers.some(function(item) { return !item.archivedAt; }) ? '' : '<small class="mt-1 block text-amber-700">Tambahkan atau pulihkan vendor melalui Master Data &gt; Master Vendor.</small>')) +
               et('div', '', '<label class="mb-1 block font-semibold">Kategori' + C_TAG + 'label><select id="ve-category" required onchange="updateVendorEvaluationCategory()" class="w-full rounded-xl border bg-white px-3 py-2"><option value="BARANG">Barang' + C_TAG + 'option><option value="JASA">Jasa' + C_TAG + 'option>' + C_TAG + 'select>') +
-              et('div', '', '<label class="mb-1 block font-semibold">Jenis barang/jasa' + C_TAG + 'label><input id="ve-type" required placeholder="Contoh: bahan baku / jasa transportasi" class="w-full rounded-xl border px-3 py-2" />') +
+              et('div', '', '<label class="mb-1 block font-semibold">Jenis barang/jasa' + C_TAG + 'label><input id="ve-type" list="ve-type-options" value="Bahan baku" required class="w-full rounded-xl border px-3 py-2" /><datalist id="ve-type-options"><option value="Bahan baku"></option><option value="Bahan kemasan"></option><option value="Barang lainnya"></option><option value="Jasa transportasi"></option><option value="Jasa lainnya"></option></datalist>') +
               et('div', '', '<label class="mb-1 block font-semibold">Tanggal evaluasi' + C_TAG + 'label><input id="ve-date" type="date" value="' + todayIso() + '" required class="w-full rounded-xl border px-3 py-2" />') +
               et('div', '', '<label class="mb-1 block font-semibold">Dibuat oleh' + C_TAG + 'label><input id="ve-evaluator" value="' + esc(user.name) + '" required class="w-full rounded-xl border px-3 py-2" />') +
               et('div', '', '<label class="mb-1 block font-semibold">Diketahui oleh (Purchasing)' + C_TAG + 'label><input id="ve-approver" placeholder="Nama pemeriksa Purchasing" class="w-full rounded-xl border px-3 py-2" />') +
               et('div', '', '<label class="mb-1 block font-semibold">Tanggal diketahui' + C_TAG + 'label><input id="ve-approval-date" type="date" class="w-full rounded-xl border px-3 py-2" />')
             ) +
             '<div id="ve-criteria" class="space-y-2">' + renderVendorEvaluationCriteria('BARANG') + C_TAG + 'div>' +
+            '<label class="flex items-start gap-2 font-semibold"><input id="ve-reviewed" type="checkbox" required />Saya sudah memeriksa dan menyesuaikan nilai contoh dengan kondisi aktual.' + C_TAG + 'label>' +
             et('div', 'flex justify-end', '<button type="submit" class="rounded-xl bg-blue-700 px-5 py-2.5 font-semibold text-white cursor-pointer">Simpan Evaluasi' + C_TAG + 'button>') +
           C_TAG + 'form>'
+        ) +
+        et('section', 'rounded-2xl border bg-white p-4 md:p-5 space-y-3',
+          et('h2', 'font-bold', 'Upload Penilaian Vendor') +
+          et('p', 'text-slate-500', 'Unduh template, isi data aktual dan kode vendor dari Master Data. Tanggal: YYYY-MM-DD; status garansi: COMPLIANT, LIMITED, atau NONCOMPLIANT; nilai Jasa: 20, 40, 60, 80, atau 100. Setiap penyimpanan menambahkan evaluasi baru.') +
+          '<div class="flex flex-wrap gap-2"><button type="button" onclick="downloadVendorImportTemplate()" class="rounded-xl border px-3 py-2 font-semibold cursor-pointer">Unduh Template Excel' + C_TAG + 'button>' +
+          '<label class="rounded-xl bg-blue-700 px-3 py-2 font-semibold text-white cursor-pointer">Pilih File Excel<input type="file" accept=".xlsx,.xls" onchange="uploadVendorEvaluations(event)" class="hidden" />' + C_TAG + 'label>' + C_TAG + 'div>' +
+          '<div id="ve-import-preview">' + renderVendorImportPreview() + C_TAG + 'div>'
         ) +
         et('section', 'rounded-2xl border bg-white p-4 md:p-5 space-y-3',
           et('div', 'flex flex-wrap items-center justify-between gap-2',
@@ -424,6 +477,173 @@
         )
       );
       updateVendorEvaluationScore();
+    }
+
+    function downloadVendorImportTemplate() {
+      if (typeof XLSX === 'undefined') {
+        showToast('Template Tidak Tersedia', 'Pustaka Excel belum dimuat. Periksa koneksi dan muat ulang aplikasi.', 'error');
+        return;
+      }
+      var row = {
+        kode_vendor: 'ISI_KODE_VENDOR', kategori: 'BARANG', jenis: 'Bahan baku', tanggal: todayIso(),
+        dibuat_oleh: '', diketahui_oleh: '', tanggal_diketahui: '',
+        qty_po: '', qty_diterima: '', keterlambatan_hari: '', total_diterima: '', jumlah_reject: '',
+        harga_sebelumnya: '', harga_sekarang: '', respons_hari: '', penyelesaian_hari: '',
+        status_garansi: '', klaim_hari: '', dokumen_lengkap: '', dokumen_wajib: '',
+        nilai_jasa_spek: '', nilai_jasa_waktu: '', nilai_jasa_hasil: '', nilai_jasa_harga: '', nilai_jasa_tindak_lanjut: ''
+      };
+      try {
+        exportExcel([row, Object.assign({}, row, { kategori: 'JASA', jenis: 'Jasa transportasi' })],
+          'PenilaianVendor', 'Template_Penilaian_Vendor.xlsx');
+      } catch (error) {
+        console.error('Gagal membuat template penilaian vendor:', error);
+        showToast('Template Gagal Diunduh', error.message || 'Template tidak dapat dibuat.', 'error');
+      }
+    }
+
+    function validVendorImportDate(value) {
+      var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+      if (!match) return false;
+      var date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+      return date.getUTCFullYear() === Number(match[1]) && date.getUTCMonth() + 1 === Number(match[2]) && date.getUTCDate() === Number(match[3]);
+    }
+
+    function prepareVendorImport(rows) {
+      var fieldMaps = [
+        { orderedQty: 'qty_po', receivedQty: 'qty_diterima' },
+        { lateDays: 'keterlambatan_hari' },
+        { totalReceived: 'total_diterima', rejectedQty: 'jumlah_reject' },
+        { previousPrice: 'harga_sebelumnya', currentPrice: 'harga_sekarang' },
+        { responseDays: 'respons_hari', resolutionDays: 'penyelesaian_hari' },
+        { warrantyStatus: 'status_garansi', claimDays: 'klaim_hari' },
+        { completeDocs: 'dokumen_lengkap', requiredDocs: 'dokumen_wajib' }
+      ];
+      var serviceFields = ['nilai_jasa_spek', 'nilai_jasa_waktu', 'nilai_jasa_hasil', 'nilai_jasa_harga', 'nilai_jasa_tindak_lanjut'];
+      return rows.map(function(row, rowIndex) {
+        var normalized = {};
+        Object.keys(row).forEach(function(key) { normalized[String(key).trim().toLowerCase()] = row[key]; });
+        var text = function(key) { return String(normalized[key] === undefined || normalized[key] === null ? '' : normalized[key]).trim(); };
+        var dateText = function(key) {
+          var value = normalized[key];
+          if (Object.prototype.toString.call(value) !== '[object Date]' || isNaN(value.getTime())) return text(key);
+          return value.getFullYear() + '-' + String(value.getMonth() + 1).padStart(2, '0') + '-' + String(value.getDate()).padStart(2, '0');
+        };
+        var code = text('kode_vendor').toUpperCase();
+        var category = text('kategori').toUpperCase();
+        var date = dateText('tanggal');
+        var approvalDate = dateText('tanggal_diketahui');
+        var suppliers = state.suppliers.filter(function(item) { return !item.archivedAt && String(item.code || '').trim().toUpperCase() === code; });
+        var errors = [];
+        if (!code || suppliers.length !== 1) errors.push('Kode vendor harus cocok dengan satu vendor aktif di Master Data.');
+        if (category !== 'BARANG' && category !== 'JASA') errors.push('Kategori harus BARANG atau JASA.');
+        if (!text('jenis')) errors.push('Jenis barang/jasa wajib diisi.');
+        if (!validVendorImportDate(date)) errors.push('Tanggal harus valid dengan format YYYY-MM-DD.');
+        if (approvalDate && !validVendorImportDate(approvalDate)) errors.push('Tanggal diketahui harus menggunakan format YYYY-MM-DD.');
+        var criteria = getVendorEvaluationCriteria(category);
+        var ratings = criteria.map(function(item, index) {
+          var values = {};
+          if (category === 'JASA') values.score = text(serviceFields[index]);
+          else Object.keys(fieldMaps[index]).forEach(function(key) {
+            values[key] = text(fieldMaps[index][key]);
+            if (key === 'warrantyStatus') values[key] = values[key].toUpperCase();
+          });
+          var rating = calculateVendorIndicatorRating(item, values);
+          if (!rating.complete || !rating.valid) {
+            errors.push(item.name + ': ' + (rating.error || 'lengkapi data aktual yang valid.'));
+          }
+          return rating;
+        });
+        var record = errors.length ? null : buildVendorEvaluationRecord(suppliers[0], category, {
+          type: text('jenis'), date: date, evaluatedBy: text('dibuat_oleh') || getUser().name,
+          approvedBy: text('diketahui_oleh'), approvalDate: approvalDate
+        }, ratings);
+        return { row: rowIndex + 2, code: code, category: category, errors: errors, record: record };
+      });
+    }
+
+    function renderVendorImportPreview() {
+      if (!pendingVendorImport) return '';
+      var invalid = pendingVendorImport.filter(function(item) { return item.errors.length; }).length;
+      var rows = pendingVendorImport.map(function(item) {
+        var result = item.record ? item.record.weightedScore.toFixed(1) + ' (' + item.record.score + ')' : item.errors.join(' ');
+        return '<tr><td class="py-2">' + item.row + '</td><td>' + esc(item.code || '-') + '</td><td>' + esc(item.category || '-') + '</td><td class="' + (item.record ? 'text-emerald-700' : 'text-rose-700') + '">' + esc(result) + '</td></tr>';
+      }).join('');
+      return et('div', 'space-y-2',
+        et('p', 'font-semibold', pendingVendorImport.length + ' baris diperiksa; ' + invalid + ' baris bermasalah.') +
+        '<div class="overflow-x-auto"><table class="w-full text-left"><thead><tr><th>Baris Excel</th><th>Kode vendor</th><th>Kategori</th><th>Nilai / masalah</th></tr></thead><tbody class="divide-y">' + rows + C_TAG + 'tbody>' + C_TAG + 'table>' + C_TAG + 'div>' +
+        (invalid ? et('p', 'text-rose-700', 'Perbaiki semua baris di file, lalu unggah ulang. Tidak ada data yang disimpan.') :
+          '<button type="button" onclick="saveVendorEvaluationImport()" class="rounded-xl bg-emerald-700 px-4 py-2 font-semibold text-white cursor-pointer">Simpan Semua Evaluasi</button>')
+      );
+    }
+
+    function uploadVendorEvaluations(event) {
+      var input = event.target;
+      var file = input.files && input.files[0];
+      if (!file) return;
+      var importUserId = state.currentUserId;
+      if (!state.isAuthenticated || !importUserId || !getUser()) {
+        showToast('Upload Dibatalkan', 'Masuk kembali sebelum mengunggah evaluasi.', 'error');
+        input.value = '';
+        return;
+      }
+      pendingVendorImport = null;
+      $('ve-import-preview').innerHTML = '';
+      var reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          if (!state.isAuthenticated || state.currentUserId !== importUserId || !getUser()) {
+            throw new Error('Sesi berubah. Masuk kembali dan unggah file lagi.');
+          }
+          if (typeof XLSX === 'undefined') throw new Error('Pustaka Excel tidak tersedia. Periksa koneksi dan muat ulang aplikasi.');
+          var workbook = XLSX.read(new Uint8Array(e.target.result), { type: 'array', cellDates: true });
+          if (!workbook.SheetNames.length) throw new Error('File tidak memiliki lembar kerja.');
+          var rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { defval: '', raw: true });
+          if (!rows.length) throw new Error('File tidak memiliki baris data.');
+          pendingVendorImport = prepareVendorImport(rows);
+          var preview = $('ve-import-preview');
+          if (preview) preview.innerHTML = renderVendorImportPreview();
+        } catch (error) {
+          console.error('Gagal membaca penilaian vendor:', error);
+          showToast('Upload Gagal', error.message || 'File tidak dapat dibaca.', 'error');
+        } finally {
+          input.value = '';
+        }
+      };
+      reader.onerror = function() {
+        input.value = '';
+        showToast('Upload Gagal', 'File tidak dapat dibaca dari perangkat.', 'error');
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function saveVendorEvaluationImport() {
+      if (!pendingVendorImport || !pendingVendorImport.length || pendingVendorImport.some(function(item) { return item.errors.length || !item.record; })) {
+        showToast('Upload Belum Valid', 'Periksa dan perbaiki semua baris sebelum menyimpan.', 'error');
+        return;
+      }
+      if (pendingVendorImport.some(function(item) {
+        return !state.suppliers.some(function(supplier) {
+          return supplier.id === item.record.supplierId && !supplier.archivedAt && supplier.code === item.record.supplierCode;
+        });
+      })) {
+        showToast('Data Vendor Berubah', 'Unggah ulang file dan periksa kembali vendor sebelum menyimpan.', 'error');
+        return;
+      }
+      var previousEvaluations = state.vendorEvaluations.slice(), previousLogs = state.systemLogs.slice();
+      var previousPending = state.pendingCloudSync, previousSavedAt = state.lastSavedAt;
+      var records = pendingVendorImport.map(function(item) { return item.record; });
+      state.vendorEvaluations = records.concat(state.vendorEvaluations);
+      addLog('Penilaian Vendor', 'IMPORT_EVALUATIONS', records.length + ' evaluasi diimpor.');
+      if (!saveState(false, true)) {
+        state.vendorEvaluations = previousEvaluations;
+        state.systemLogs = previousLogs;
+        state.pendingCloudSync = previousPending;
+        state.lastSavedAt = previousSavedAt;
+        return;
+      }
+      pendingVendorImport = null;
+      showToast('Upload Tersimpan', records.length + ' evaluasi disimpan di perangkat. Periksa status sinkronisasi.', 'success');
+      renderActiveModule();
     }
 
     function exportVendorEvaluationsExcel() {
@@ -512,25 +732,8 @@
       openPrintModal('Laporan Penilaian Vendor', html);
     }
 
-    function saveVendorEvaluation(e) {
-      e.preventDefault();
-      var category = $('ve-category').value;
+    function buildVendorEvaluationRecord(supplier, category, details, ratingInputs) {
       var criteria = getVendorEvaluationCriteria(category);
-      var supplier = state.suppliers.find(function(item) { return item.id === $('ve-supplier').value; });
-      if (!supplier) {
-        showToast('Vendor Belum Dipilih', 'Pilih vendor yang terdaftar di Master Data sebelum menyimpan evaluasi.', 'warning');
-        return;
-      }
-      var ratingInputs = getVendorEvaluationRatingInputs(category);
-      var invalidIndex = ratingInputs.findIndex(function(rating) { return rating.complete && !rating.valid; });
-      if (invalidIndex !== -1) {
-        showToast('Input Indikator Tidak Valid', criteria[invalidIndex].name + ': ' + ratingInputs[invalidIndex].error, 'warning');
-        return;
-      }
-      if (ratingInputs.some(function(rating) { return !rating.complete; })) {
-        showToast('Input Belum Lengkap', 'Lengkapi data aktual setiap indikator sebelum menyimpan evaluasi.', 'warning');
-        return;
-      }
       var ratings = criteria.map(function(item, index) {
         var rating = ratingInputs[index];
         return {
@@ -551,17 +754,17 @@
       var rawTotal = metrics.rawTotal;
       var weightedScore = metrics.weightedScore;
       var grade = getVendorEvaluationGrade(weightedScore);
-      var record = {
-        id: 'VE-' + todayIso().replace(/-/g, '') + '-' + Math.floor(1000 + Math.random() * 9000),
+      return {
+        id: 'VE-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10),
         supplierId: supplier.id,
         supplierCode: supplier.code,
         supplierName: supplier.name,
         category: category,
-        type: $('ve-type').value.trim(),
-        date: $('ve-date').value,
-        evaluatedBy: $('ve-evaluator').value.trim(),
-        approvedBy: $('ve-approver').value.trim(),
-        approvalDate: $('ve-approval-date').value,
+        type: details.type,
+        date: details.date,
+        evaluatedBy: details.evaluatedBy,
+        approvedBy: details.approvedBy,
+        approvalDate: details.approvalDate,
         ratings: ratings,
         rawTotal: rawTotal,
         averageRating: metrics.averageRating,
@@ -570,11 +773,49 @@
         recommendation: grade.recommendation,
         createdAt: nowTs()
       };
+    }
+
+    function saveVendorEvaluation(e) {
+      e.preventDefault();
+      var category = $('ve-category').value;
+      var criteria = getVendorEvaluationCriteria(category);
+      var supplier = state.suppliers.find(function(item) { return item.id === $('ve-supplier').value && !item.archivedAt; });
+      if (!supplier) {
+        showToast('Vendor Belum Dipilih', 'Pilih vendor yang terdaftar di Master Data sebelum menyimpan evaluasi.', 'warning');
+        return;
+      }
+      if (!$('ve-reviewed').checked) {
+        showToast('Periksa Data', 'Periksa nilai contoh dan centang konfirmasi sebelum menyimpan.', 'warning');
+        return;
+      }
+      var ratingInputs = getVendorEvaluationRatingInputs(category);
+      var invalidIndex = ratingInputs.findIndex(function(rating) { return rating.complete && !rating.valid; });
+      if (invalidIndex !== -1) {
+        showToast('Input Indikator Tidak Valid', criteria[invalidIndex].name + ': ' + ratingInputs[invalidIndex].error, 'warning');
+        return;
+      }
+      if (ratingInputs.some(function(rating) { return !rating.complete; })) {
+        showToast('Input Belum Lengkap', 'Lengkapi data aktual setiap indikator sebelum menyimpan evaluasi.', 'warning');
+        return;
+      }
+      var record = buildVendorEvaluationRecord(supplier, category, {
+        type: $('ve-type').value.trim(), date: $('ve-date').value,
+        evaluatedBy: $('ve-evaluator').value.trim(), approvedBy: $('ve-approver').value.trim(),
+        approvalDate: $('ve-approval-date').value
+      }, ratingInputs);
       if (!Array.isArray(state.vendorEvaluations)) state.vendorEvaluations = [];
+      var previousEvaluations = state.vendorEvaluations.slice(), previousLogs = state.systemLogs.slice();
+      var previousPending = state.pendingCloudSync, previousSavedAt = state.lastSavedAt;
       state.vendorEvaluations.unshift(record);
-      addLog('Penilaian Vendor', 'CREATE_EVALUATION', record.supplierName + ' - Score ' + grade.score + ' (' + weightedScore.toFixed(1) + ')');
-      saveState(false, true);
-      showToast('Evaluasi Tersimpan', 'Score ' + grade.score + ' — ' + grade.recommendation + '.', 'success');
+      addLog('Penilaian Vendor', 'CREATE_EVALUATION', record.supplierName + ' - Score ' + record.score + ' (' + record.weightedScore.toFixed(1) + ')');
+      if (!saveState(false, true)) {
+        state.vendorEvaluations = previousEvaluations;
+        state.systemLogs = previousLogs;
+        state.pendingCloudSync = previousPending;
+        state.lastSavedAt = previousSavedAt;
+        return;
+      }
+      showToast('Evaluasi Tersimpan', 'Score ' + record.score + ' — ' + record.recommendation + '.', 'success');
       renderActiveModule();
     }
 

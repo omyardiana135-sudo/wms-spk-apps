@@ -13,6 +13,7 @@ function frontend() {
   const context = vm.createContext({
     console, setTimeout, clearTimeout,
     localStorage: { getItem() { return null; }, setItem() {} },
+    sessionStorage: { getItem() { return null; }, setItem() {} },
     window: { addEventListener() {} },
     document: { getElementById(id) { return nodes[id] || null; } }
   });

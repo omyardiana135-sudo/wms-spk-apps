@@ -1,0 +1,264 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const core = fs.readFileSync(path.join(__dirname, 'app-core.js'), 'utf8');
+const workflows = fs.readFileSync(path.join(__dirname, 'app-workflows.js'), 'utf8');
+const backend = fs.readFileSync(path.join(__dirname, '..', 'backend.gs'), 'utf8');
+
+function storage(initial = {}) {
+  const values = { ...initial };
+  return {
+    getItem(key) { return Object.hasOwn(values, key) ? values[key] : null; },
+    setItem(key, value) { values[key] = String(value); }
+  };
+}
+
+function element(hidden = false) {
+  const classes = new Set(hidden ? ['hidden'] : []);
+  return { innerHTML: '', classList: {
+    add(name) { classes.add(name); }, remove(name) { classes.delete(name); },
+    contains(name) { return classes.has(name); }, toggle(name, on) { if (on) classes.add(name); else classes.delete(name); }
+  } };
+}
+
+function app(local = storage(), session = storage()) {
+  const nodes = {
+    'login-screen': element(true), 'app-shell': element(), 'team-chat-panel': element(),
+    'team-chat-body': element()
+  };
+  const c = vm.createContext({
+    console, setTimeout, clearTimeout, localStorage: local, sessionStorage: session,
+    window: { addEventListener() {} },
+    document: { getElementById(id) { return nodes[id] || null; }, querySelectorAll() { return []; } }
+  });
+  vm.runInContext(core, c);
+  return { c, nodes };
+}
+
+test('refresh keeps the current tab session, never the shared cached admin session', () => {
+  const users = [
+    { id: 'admin', status: 'ACTIVE', role: 'SUPER_ADMIN' },
+    { id: 'staff', status: 'ACTIVE', role: 'STAFF_GUDANG' }
+  ];
+  const local = storage({
+    pt_spk_nexus_wms_v60: JSON.stringify({ users, isAuthenticated: true, currentUserId: 'admin', activeMenu: 'dashboard' }),
+    pt_spk_nexus_wms_sess_v60: JSON.stringify({ isAuthenticated: true, currentUserId: 'admin' }),
+    pt_spk_nexus_wms_v60_private_backend_cleanup_v1: '1'
+  });
+  const loggedOut = storage({ pt_spk_nexus_wms_sess_v60: JSON.stringify({ isAuthenticated: false }) });
+  assert.equal(app(local, loggedOut).c.state.isAuthenticated, false);
+  assert.equal(app(local, storage()).c.state.isAuthenticated, false);
+  const staffTab = storage({ pt_spk_nexus_wms_sess_v60: JSON.stringify({ isAuthenticated: true, currentUserId: 'staff', activeMenu: 'account' }) });
+  const refreshed = app(local, staffTab).c;
+  assert.equal(refreshed.state.currentUserId, 'staff');
+  assert.equal(refreshed.state.activeMenu, 'account');
+  refreshed.state.currentUserId = 'missing';
+  assert.equal(refreshed.getUser(), null);
+});
+
+test('logout closes chat and remains logged out after refresh', () => {
+  const local = storage();
+  const session = storage();
+  const { c, nodes } = app(local, session);
+  c.state.users = [{ id: 'staff', name: 'Staff', role: 'STAFF_GUDANG', status: 'ACTIVE' }];
+  c.state.currentUserId = 'staff';
+  c.state.isAuthenticated = true;
+  c.renderBrand = function() {};
+  c.logoutUser();
+  assert.equal(nodes['team-chat-panel'].classList.contains('hidden'), true);
+  assert.equal(nodes['login-screen'].classList.contains('hidden'), false);
+  assert.equal(app(local, session).c.state.isAuthenticated, false);
+});
+
+test('a removed account does not fall back to the first administrator', () => {
+  const { c, nodes } = app();
+  c.state.users = [{ id: 'admin', name: 'Admin', role: 'SUPER_ADMIN', status: 'ACTIVE' }];
+  c.state.currentUserId = 'removed';
+  c.state.isAuthenticated = true;
+  c.renderBrand = function() {};
+  c.renderApp();
+  assert.equal(c.state.isAuthenticated, false);
+  assert.equal(c.state.currentUserId, null);
+  assert.equal(nodes['login-screen'].classList.contains('hidden'), false);
+});
+
+test('Enter sends chat; Shift+Enter and IME composition do not', () => {
+  const { c } = app();
+  let sends = 0;
+  c.sendTeamChat = function() { sends++; };
+  let prevented = false;
+  c.handleTeamChatKeydown({ key: 'Enter', shiftKey: false, isComposing: false, repeat: false, preventDefault() { prevented = true; } });
+  c.handleTeamChatKeydown({ key: 'Enter', shiftKey: true });
+  c.handleTeamChatKeydown({ key: 'Enter', isComposing: true });
+  assert.equal(sends, 1);
+  assert.equal(prevented, true);
+});
+
+test('chat messages are sent only after backend confirmation and can be retried without duplication', async () => {
+  const { c, nodes } = app();
+  nodes['team-chat-text'] = { value: 'Hello team' };
+  c.state.users = [{ id: 'a', name: 'A', username: 'a', role: 'STAFF_GUDANG', status: 'ACTIVE' }];
+  c.state.currentUserId = 'a';
+  c.state.isAuthenticated = true;
+  c.teamChatBackendAvailable = true;
+  c.openTeamChat = function() {};
+  c.renderApp = function() {};
+  c.showToast = function() {};
+  c.saveState = function() { return true; };
+  let firstId;
+  c.callBackendApi = function(action, payload) {
+    firstId = payload.message.id;
+    return Promise.resolve({ ok: false, error: 'network error' });
+  };
+  const event = { preventDefault() {} };
+  await c.sendTeamChat(event);
+  assert.equal(c.state.teamMessages.length, 0);
+  assert.equal(nodes['team-chat-text'].value, 'Hello team');
+  c.teamChatBackendAvailable = true;
+  c.callBackendApi = function(action, payload) {
+    assert.equal(payload.message.id, firstId);
+    return Promise.resolve({ ok: true, message: payload.message });
+  };
+  await c.sendTeamChat(event);
+  assert.equal(c.state.teamMessages.length, 1);
+  assert.equal(nodes['team-chat-text'].value, '');
+});
+
+test('a chat send finishing after logout does not reopen the panel', async () => {
+  const { c, nodes } = app();
+  nodes['team-chat-text'] = { value: 'Hello' };
+  c.state.users = [{ id: 'a', name: 'A', username: 'a', role: 'STAFF_GUDANG', status: 'ACTIVE' }];
+  c.state.currentUserId = 'a';
+  c.state.isAuthenticated = true;
+  c.teamChatBackendAvailable = true;
+  c.openTeamChat = function() {};
+  c.renderBrand = function() {};
+  c.saveState = function() { return true; };
+  let resolve;
+  c.callBackendApi = function(action, payload) {
+    return new Promise(done => { resolve = () => done({ ok: true, message: payload.message }); });
+  };
+  const send = c.sendTeamChat({ preventDefault() {} });
+  c.logoutUser();
+  resolve();
+  await send;
+  assert.equal(nodes['team-chat-panel'].classList.contains('hidden'), true);
+  assert.equal(c.state.teamMessages.length, 0);
+});
+
+function fakeChatBackend() {
+  let held = false;
+  const rows = [['id', 'senderId', 'senderName', 'text', 'time', 'readByJson']];
+  const sheet = {
+    getLastRow() { return rows.length; },
+    appendRow(row) { rows.push(Array.from(row)); },
+    getRange(row, col, height, width) {
+      return {
+        getValues() { return rows.slice(row - 1, row - 1 + height).map(r => r.slice(col - 1, col - 1 + width)); },
+        setValue(value) { rows[row - 1][col - 1] = value; }
+      };
+    }
+  };
+  const c = vm.createContext({
+    LockService: { getScriptLock() { return {
+      tryLock() { if (held) return false; held = true; return true; },
+      waitLock() { if (held) throw new Error('nested lock'); held = true; },
+      releaseLock() { held = false; }
+    }; } },
+    SpreadsheetApp: { openById() { return { getSheetByName() { return sheet; } }; } }
+  });
+  vm.runInContext(backend, c);
+  c.getSpreadsheetId_ = function() { return 'test'; };
+  c.ensureAllSheetsExist_ = function() {};
+  return { c, rows };
+}
+
+test('shared chat actions use one lock and persist messages and read status', () => {
+  const { c, rows } = fakeChatBackend();
+  const message = { id: 'm1', senderId: 'a', senderName: 'A', text: 'Hello', time: '2026-12-02', readBy: ['a'] };
+  assert.equal(c.executeAction_('sendTeamMessage', { message }).ok, true);
+  assert.equal(c.executeAction_('sendTeamMessage', { message }).ok, true);
+  assert.equal(rows.length, 2);
+  assert.equal(c.executeAction_('markTeamMessagesRead', { userId: 'b', messageIds: ['m1'] }).ok, true);
+  assert.deepEqual(Array.from(c.executeAction_('getTeamMessages', { limit: 10 }).messages[0].readBy), ['a', 'b']);
+});
+
+test('two accounts exchange a message through shared chat storage', async () => {
+  const server = fakeChatBackend().c;
+  const users = [
+    { id: 'a', name: 'A', username: 'a', role: 'STAFF_GUDANG', status: 'ACTIVE' },
+    { id: 'b', name: 'B', username: 'b', role: 'STAFF_GUDANG', status: 'ACTIVE' }
+  ];
+  const first = app();
+  const second = app();
+  for (const [fixture, id] of [[first, 'a'], [second, 'b']]) {
+    fixture.c.state.users = users;
+    fixture.c.state.currentUserId = id;
+    fixture.c.state.isAuthenticated = true;
+    fixture.c.isGasEnv = function() { return true; };
+    fixture.c.teamChatBackendAvailable = true;
+    fixture.c.openTeamChat = function() {};
+    fixture.c.renderApp = function() {};
+    fixture.c.showToast = function() {};
+    fixture.c.saveState = function() { return true; };
+    fixture.c.callBackendApi = function(action, payload) { return Promise.resolve(server.executeAction_(action, payload)); };
+  }
+  first.nodes['team-chat-text'] = { value: 'Shared message' };
+  await first.c.sendTeamChat({ preventDefault() {} });
+  await second.c.pullTeamMessages();
+  assert.equal(second.c.state.teamMessages.length, 1);
+  assert.equal(second.c.state.teamMessages[0].text, 'Shared message');
+  assert.equal(second.c.state.teamMessages[0].senderId, 'a');
+});
+
+test('vendor presets match scores and spreadsheet preview validates all rows before saving', () => {
+  const { c } = app();
+  vm.runInContext(workflows, c);
+  c.state.users = [{ id: 'u1', name: 'Evaluator', role: 'SUPER_ADMIN', status: 'ACTIVE' }];
+  c.state.currentUserId = 'u1';
+  c.state.isAuthenticated = true;
+  c.state.suppliers = [{ id: 's1', code: 'VEN-1', name: 'Vendor 1' }];
+  for (const criterion of c.getVendorEvaluationCriteria('BARANG')) {
+    for (const score of [100, 80, 60, 40, 20]) {
+      const rating = c.calculateVendorIndicatorRating(criterion, c.getVendorPresetValues(criterion.metric, score));
+      assert.equal(rating.score, score, criterion.metric + ' preset ' + score);
+    }
+  }
+  const goods = {
+    kode_vendor: 'VEN-1', kategori: 'BARANG', jenis: 'Bahan baku', tanggal: '2026-12-02',
+    qty_po: 100, qty_diterima: 98, keterlambatan_hari: 0, total_diterima: 98, jumlah_reject: 0,
+    harga_sebelumnya: 10000, harga_sekarang: 10000, respons_hari: 1, penyelesaian_hari: 3,
+    status_garansi: 'COMPLIANT', klaim_hari: 3, dokumen_lengkap: 1, dokumen_wajib: 1
+  };
+  const service = {
+    kode_vendor: 'VEN-1', kategori: 'JASA', jenis: 'Transportasi', tanggal: '2026-12-02',
+    nilai_jasa_spek: 100, nilai_jasa_waktu: 80, nilai_jasa_hasil: 60,
+    nilai_jasa_harga: 40, nilai_jasa_tindak_lanjut: 20
+  };
+  const preview = c.prepareVendorImport([goods, service]);
+  assert.equal(preview[0].record.weightedScore, 97);
+  assert.equal(preview[1].record.weightedScore, 61);
+  assert.equal(c.state.vendorEvaluations.length, 0);
+  const excelDate = c.prepareVendorImport([{ ...goods, tanggal: new Date(2026, 11, 2) }]);
+  assert.equal(excelDate[0].record.date, '2026-12-02');
+  const invalid = c.prepareVendorImport([goods, { ...service, tanggal: '2026-02-31' }]);
+  assert.equal(invalid[1].record, null);
+  assert.equal(c.prepareVendorImport([{ ...goods, qty_po: '' }])[0].record, null);
+  assert.equal(c.prepareVendorImport([{ ...goods, jumlah_reject: 200 }])[0].record, null);
+  c.pendingVendorImport = invalid;
+  c.showToast = function() {};
+  c.saveVendorEvaluationImport();
+  assert.equal(c.state.vendorEvaluations.length, 0);
+  c.pendingVendorImport = preview;
+  c.state.suppliers[0].archivedAt = '2026-12-02';
+  c.saveVendorEvaluationImport();
+  assert.equal(c.state.vendorEvaluations.length, 0);
+  c.state.suppliers[0].archivedAt = '';
+  c.saveState = function() { return true; };
+  c.renderActiveModule = function() {};
+  c.saveVendorEvaluationImport();
+  assert.equal(c.state.vendorEvaluations.length, 2);
+});

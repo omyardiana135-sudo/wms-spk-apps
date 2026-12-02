@@ -396,6 +396,8 @@
     var isAiBusy = false;
     var teamChatChannel = null;
     var teamChatBackendAvailable = false;
+    var teamChatSending = false;
+    var retryTeamMessage = null;
 
     window.addEventListener('beforeunload', function(e) {
       if (isCloudSyncing || state.pendingCloudSync) {
@@ -475,19 +477,23 @@
 
     function persistSessionLock() {
       try {
-        localStorage.setItem(SESSION_KEY, JSON.stringify({
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify({
           isAuthenticated: Boolean(state.isAuthenticated),
           currentUserId: state.currentUserId || null,
           activeMenu: state.activeMenu || 'dashboard'
         }));
-      } catch (e) {}
+      } catch (e) {
+        console.error('Gagal menyimpan sesi tab.', e);
+        showToast('Sesi Tidak Tersimpan', 'Sesi mungkin berakhir saat halaman dimuat ulang.', 'warning');
+      }
     }
 
     function loadInitialState() {
       var base = createDefaultState();
       var p = null, s = null;
       try { var r = localStorage.getItem(STORAGE_KEY); if (r) p = JSON.parse(r); } catch (e) {}
-      try { var rs = localStorage.getItem(SESSION_KEY); if (rs) s = JSON.parse(rs); } catch (e) {}
+      try { var rs = sessionStorage.getItem(SESSION_KEY); if (rs) s = JSON.parse(rs); }
+      catch (e) { console.error('Gagal membaca sesi tab.', e); }
       if (!p && !s) return base;
       var hasPersistedAppState = !!p;
       p = p || {};
@@ -509,13 +515,13 @@
       }
       var users = Array.isArray(p.users) && p.users.length ? p.users : base.users;
       users.forEach(migrateUserMenuAccess);
-      var isAuth = Boolean(s && s.isAuthenticated ? true : p.isAuthenticated);
-      var uid = (s && s.currentUserId) || p.currentUserId || null;
+      var isAuth = Boolean(s && s.isAuthenticated);
+      var uid = (s && s.currentUserId) || null;
       var okUser = isAuth && uid && users.some(function(u) { return u.id === uid && u.status === 'ACTIVE'; });
       var merged = Object.assign({}, base, p, {
         isAuthenticated: okUser,
         currentUserId: okUser ? uid : null,
-        activeMenu: (s && s.activeMenu) || p.activeMenu || 'dashboard',
+        activeMenu: (s && s.activeMenu) || 'dashboard',
         expandedSkus: {},
         outboundView: 'list',
         companySettings: Object.assign({}, base.companySettings, p.companySettings || {}, {
@@ -592,7 +598,7 @@
       return isNaN(n) ? (fb === undefined ? 0 : fb) : n;
     }
     function getComp() { return state.companySettings || createDefaultState().companySettings; }
-    function getUser() { return state.users.find(function(u) { return u.id === state.currentUserId; }) || state.users[0]; }
+    function getUser() { return state.currentUserId ? state.users.find(function(u) { return u && u.id === state.currentUserId; }) || null : null; }
     function isSA() { var u = getUser(); return u && u.role === 'SUPER_ADMIN'; }
     function canApproveWh() { var u = getUser(); return u && (u.role === 'SUPER_ADMIN' || u.role === 'KEPALA_GUDANG'); }
     function whName(id) {
@@ -1413,6 +1419,11 @@
       if (u) addLog('Auth', 'LOGOUT', 'User ' + u.name + ' logout.');
       state.isAuthenticated = false;
       state.currentUserId = null;
+      closeTeamChat();
+      if ($('team-chat-body')) $('team-chat-body').innerHTML = '';
+      teamChatBackendAvailable = false;
+      retryTeamMessage = null;
+      if (typeof pendingVendorImport !== 'undefined') pendingVendorImport = null;
       saveState(false, true);
       renderApp();
     }
@@ -1553,6 +1564,7 @@
     }
 
     function getChatUnreadCount() {
+      if (!state.isAuthenticated || !state.currentUserId) return 0;
       var u = getUser();
       if (!u) return 0;
       return (state.teamMessages || []).filter(function(m) {
@@ -1570,6 +1582,7 @@
     }
 
     function mergeTeamMessages(messages) {
+      if (!state.isAuthenticated || !state.currentUserId) return false;
       if (!Array.isArray(messages) || !messages.length) return false;
       if (!Array.isArray(state.teamMessages)) state.teamMessages = [];
       var changed = false;
@@ -1607,9 +1620,11 @@
     }
 
     function pullTeamMessages() {
-      if (!isGasEnv()) return Promise.resolve(null);
+      if (!state.isAuthenticated || !state.currentUserId || !isGasEnv()) return Promise.resolve(null);
+      var userId = state.currentUserId;
       return callBackendApi('getTeamMessages', { limit: 500 })
         .then(function(res) {
+          if (!state.isAuthenticated || state.currentUserId !== userId) return null;
           if (!res || !res.ok || !Array.isArray(res.messages)) {
             throw new Error(res && res.error ? res.error : 'Respons chat backend tidak valid.');
           }
@@ -1622,10 +1637,13 @@
           return res.messages;
         })
         .catch(function(error) {
-          if (!teamChatBackendAvailable) return null;
+          if (!state.isAuthenticated || state.currentUserId !== userId) return null;
+          var wasAvailable = teamChatBackendAvailable;
+          teamChatBackendAvailable = false;
           console.error('Sinkronisasi chat gagal:', error);
-          if ($('team-chat-panel') && !$('team-chat-panel').classList.contains('hidden')) {
+          if (wasAvailable && $('team-chat-panel') && !$('team-chat-panel').classList.contains('hidden')) {
             showToast('Chat gagal disinkronkan', error.message || 'Periksa koneksi backend.', 'error');
+            openTeamChat();
           }
           return null;
         });
@@ -1650,8 +1668,14 @@
     }
 
     function openTeamChat() {
+      if (!state.isAuthenticated || !state.currentUserId) { closeTeamChat(); return; }
       var u = getUser();
       if (!u) return;
+      var previousInput = $('team-chat-text');
+      var draft = previousInput ? previousInput.value : '';
+      var focused = previousInput && document.activeElement === previousInput;
+      var selectionStart = focused ? previousInput.selectionStart : null;
+      var selectionEnd = focused ? previousInput.selectionEnd : null;
       if (!Array.isArray(state.teamMessages)) state.teamMessages = [];
       try {
         var cached = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
@@ -1672,6 +1696,7 @@
             if (Array.isArray(res.messages)) mergeTeamMessages(res.messages);
           })
           .catch(function(error) {
+            if (!state.isAuthenticated || state.currentUserId !== u.id) return;
             showToast('Status pesan gagal disimpan', error.message || 'Periksa koneksi backend.', 'error');
           });
       }
@@ -1694,20 +1719,24 @@
         '<div class="rounded-xl border border-slate-200 bg-slate-50 p-2"><div class="flex flex-wrap gap-1">' + accountButtons + C_TAG + 'div></div>' +
         '<div id="team-chat-list" class="h-[270px] overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 space-y-2">' + messages + C_TAG + 'div>' +
         '<form onsubmit="sendTeamChat(event)" class="flex gap-2">' +
-          '<textarea id="team-chat-text" required rows="2" maxlength="1000" placeholder="' + (state.uiLanguage === 'en' ? 'Write a message...' : 'Tulis pesan...') + '" class="flex-1 resize-none px-3 py-2 rounded-xl border border-slate-300 outline-none focus:ring-2 focus:ring-blue-600"></textarea>' +
-          '<button type="submit" class="px-3 py-2 rounded-xl bg-blue-700 text-white text-xs font-bold cursor-pointer">' + (state.uiLanguage === 'en' ? 'Send' : 'Kirim') + C_TAG + 'button>' +
-        C_TAG + 'form>' +
-        '<button type="button" onclick="composeTeamEmail()" class="w-full px-3 py-2 rounded-xl border border-blue-200 bg-blue-50 text-blue-700 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer">' + ico('mail') +
-          (state.uiLanguage === 'en' ? 'Open Email App' : 'Buka Aplikasi Email') + C_TAG + 'button>';
+          '<textarea id="team-chat-text" required rows="2" maxlength="1000" onkeydown="handleTeamChatKeydown(event)" placeholder="' + (state.uiLanguage === 'en' ? 'Write a message...' : 'Tulis pesan...') + '" class="flex-1 resize-none px-3 py-2 rounded-xl border border-slate-300 outline-none focus:ring-2 focus:ring-blue-600"></textarea>' +
+          '<button type="submit"' + (teamChatSending ? ' disabled' : '') + ' class="px-3 py-2 rounded-xl bg-blue-700 text-white text-xs font-bold cursor-pointer">' + (state.uiLanguage === 'en' ? 'Send' : 'Kirim') + C_TAG + 'button>' +
+        C_TAG + 'form>';
       $('team-chat-title').textContent = state.uiLanguage === 'en' ? 'Internal Team Chat' : 'Percakapan Internal Tim';
+      if ($('team-chat-email-btn')) $('team-chat-email-btn').innerHTML = ico('mail');
       var syncNotice = teamChatBackendAvailable
         ? ''
         : '<div class="px-3 py-2 text-[10px] text-amber-900 bg-amber-50 border-b border-amber-200">' +
           (state.uiLanguage === 'en'
-            ? 'Messages are local to this device: the connected backend does not provide shared chat storage.'
-            : 'Pesan masih lokal di perangkat ini: backend yang terhubung belum menyediakan penyimpanan chat bersama.') +
+            ? 'Shared chat is disconnected. New messages cannot be sent until it reconnects.'
+            : 'Chat bersama belum terhubung. Pesan baru tidak dapat dikirim sampai tersambung kembali.') +
           C_TAG + 'div>';
       $('team-chat-body').innerHTML = syncNotice + html;
+      var newInput = $('team-chat-text');
+      if (newInput) {
+        newInput.value = draft;
+        if (focused) { newInput.focus(); newInput.setSelectionRange(selectionStart, selectionEnd); }
+      }
       $('team-chat-panel').classList.remove('hidden');
       setTimeout(function() {
         var list = $('team-chat-list');
@@ -1727,60 +1756,62 @@
       input.focus();
     }
 
+    function handleTeamChatKeydown(event) {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !event.repeat) {
+        event.preventDefault();
+        sendTeamChat(event);
+      }
+    }
+
     function sendTeamChat(event) {
       event.preventDefault();
       var input = $('team-chat-text');
-      if (!input) return;
+      if (!input || !state.isAuthenticated || !state.currentUserId || teamChatSending) return;
       var text = input.value.trim();
       if (!text) return;
+      if (!teamChatBackendAvailable) {
+        showToast('Chat Belum Terhubung', 'Pesan belum dikirim. Periksa koneksi dan coba lagi.', 'error');
+        pullTeamMessages();
+        return;
+      }
       var u = getUser();
-      if (!Array.isArray(state.teamMessages)) state.teamMessages = [];
-      var message = {
-        id: 'CHAT-' + Date.now(),
+      var message = retryTeamMessage && retryTeamMessage.senderId === u.id && retryTeamMessage.text === text ? retryTeamMessage : {
+        id: 'CHAT-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10),
         senderId: u.id,
         senderName: u.name,
         text: text,
         time: nowTs(),
         readBy: [u.id]
       };
-      state.teamMessages.unshift(message);
-      if (state.teamMessages.length > 500) state.teamMessages.length = 500;
-      var taggedUsers = state.users.filter(function(user) {
-        return text.indexOf('@' + user.username) !== -1;
-      });
-      taggedUsers.forEach(function(user) {
-        pushNotif([user.role], state.uiLanguage === 'en' ? 'You were mentioned' : 'Anda ditandai',
-          u.name + ': ' + text, state.activeMenu, 'blue');
-      });
-      addLog(state.uiLanguage === 'en' ? 'Team Chat' : 'Percakapan Tim', 'SEND_TEAM_CHAT', text);
-      saveState(false, true);
-      if (teamChatBackendAvailable) {
-        callBackendApi('sendTeamMessage', { message: message })
-          .then(function(res) {
-            if (!res || !res.ok || !res.message) {
-              throw new Error(res && res.error ? res.error : 'Backend tidak mengonfirmasi penyimpanan pesan.');
-            }
-            mergeTeamMessages([res.message]);
-          })
-          .catch(function(error) {
-            showToast(state.uiLanguage === 'en' ? 'Message Not Synced' : 'Pesan Gagal Disinkronkan',
-              error.message || 'Periksa koneksi backend.', 'error');
-          });
-      }
-      if (teamChatChannel) teamChatChannel.postMessage({ type: 'TEAM_CHAT_MESSAGE', message: message });
-      try {
-        var cached = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-        cached.teamMessages = state.teamMessages;
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(cached));
-      } catch (e) {}
+      teamChatSending = true;
       openTeamChat();
-      if (!teamChatBackendAvailable) {
-        showToast(state.uiLanguage === 'en' ? 'Chat Not Connected' : 'Chat Belum Terhubung',
-          state.uiLanguage === 'en'
-            ? 'The backend does not support shared messages yet.'
-            : 'Backend belum mendukung pesan bersama. Pesan ini hanya tersimpan di perangkat ini.',
-          'warning');
-      }
+      return callBackendApi('sendTeamMessage', { message: message })
+        .then(function(res) {
+          if (!res || !res.ok || !res.message) throw new Error(res && res.error ? res.error : 'Backend tidak mengonfirmasi penyimpanan pesan.');
+          teamChatSending = false;
+          retryTeamMessage = null;
+          if (!state.isAuthenticated || state.currentUserId !== u.id) return;
+          var currentInput = $('team-chat-text');
+          if (currentInput && currentInput.value.trim() === text) currentInput.value = '';
+          mergeTeamMessages([res.message]);
+          state.users.filter(function(user) { return text.indexOf('@' + user.username) !== -1; }).forEach(function(user) {
+            pushNotif([user.role], state.uiLanguage === 'en' ? 'You were mentioned' : 'Anda ditandai',
+              u.name + ': ' + text, state.activeMenu, 'blue');
+          });
+          addLog(state.uiLanguage === 'en' ? 'Team Chat' : 'Percakapan Tim', 'SEND_TEAM_CHAT', text);
+          saveState(false, true);
+          if (teamChatChannel) teamChatChannel.postMessage({ type: 'TEAM_CHAT_MESSAGE', message: res.message });
+          if ($('team-chat-panel') && !$('team-chat-panel').classList.contains('hidden')) openTeamChat();
+        })
+        .catch(function(error) {
+          teamChatSending = false;
+          if (!state.isAuthenticated || state.currentUserId !== u.id) return;
+          teamChatBackendAvailable = false;
+          retryTeamMessage = message;
+          if ($('team-chat-panel') && !$('team-chat-panel').classList.contains('hidden')) openTeamChat();
+          showToast(state.uiLanguage === 'en' ? 'Message Not Sent' : 'Pesan Belum Terkirim',
+            error.message || 'Periksa koneksi backend.', 'error');
+        });
     }
 
     function composeTeamEmail() {
@@ -1806,7 +1837,13 @@
         });
       }
       renderBrand();
+      if (state.isAuthenticated && (!getUser() || getUser().status !== 'ACTIVE')) {
+        state.isAuthenticated = false;
+        state.currentUserId = null;
+        persistSessionLock();
+      }
       if (!state.isAuthenticated || !state.currentUserId) {
+        closeTeamChat();
         $('login-screen').classList.remove('hidden');
         $('app-shell').classList.add('hidden');
         return;
