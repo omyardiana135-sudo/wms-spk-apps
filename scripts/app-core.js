@@ -2,7 +2,7 @@
     var STORAGE_KEY = 'pt_spk_nexus_wms_v60';
     var SESSION_KEY = 'pt_spk_nexus_wms_sess_v60';
     var PRIVATE_BACKEND_CLEANUP_KEY = STORAGE_KEY + '_private_backend_cleanup_v1';
-    var MENU_ACCESS_VERSION = 3;
+    var MENU_ACCESS_VERSION = 4;
     var C_TAG = '<' + '/';
 
     var ICONS = {
@@ -53,6 +53,7 @@
       { id: 'opening-stock', code: 'MOD-25', label: 'Stok Awal', desc: 'Ajukan hasil hitung saldo awal per SKU, batch, dan rak untuk disetujui Kepala Gudang sebelum masuk ke inventori.' },
       { id: 'locations', code: 'MOD-17', label: 'Lokasi Rak', desc: 'Daftar lengkap rak yang berisi barang beserta nama rak, SKU di dalamnya, dan jumlah saldo.' },
       { id: 'rack-barcode', code: 'MOD-04', label: 'Barcode Rak', desc: 'Penamaan lokasi standar, anti-duplikat rak, dan cetak ulang label Code-128 & QR.' },
+      { id: 'pallet-label', code: 'MOD-27', label: 'Label Pallet', desc: 'Cetak label pallet A4 dengan nomor berurutan dan QR informasi SKU.' },
       { id: 'rack-scanner', code: 'MOD-24', label: 'Scan Rak', desc: 'Pindai label rak melalui kamera atau scanner untuk melihat isi stok dan membuka proses terkait.' },
       { id: 'occupancy', code: 'MOD-02', label: 'Okupansi', desc: 'Visualisasi okupansi rak dan pallet, estimasi kapasitas, serta kalkulator luas gudang dengan cetak PDF.' },
       { id: 'dock', code: 'MOD-05', label: 'Bongkar Muat', desc: 'Antrean truk dengan beberapa SKU per aktivitas, UoM dari Master SKU, PIC, dan TAT.' },
@@ -82,6 +83,7 @@
       'opening-stock': 'Opening Stock',
       locations: 'Rack Locations',
       'rack-barcode': 'Rack Barcode',
+      'pallet-label': 'Pallet Label',
       'rack-scanner': 'Rack Scan',
       occupancy: 'Occupancy',
       dock: 'Loading Dock',
@@ -116,6 +118,7 @@
         'opening-stock': 'opening',
         locations: 'location',
         'rack-barcode': 'barcode',
+        'pallet-label': 'barcode',
         'rack-scanner': 'scanner',
         occupancy: 'occupancy',
         dock: 'dock',
@@ -154,7 +157,7 @@
 
     function getMenuCategory(menuId) {
       if (['dashboard', 'occupancy', 'reports', 'stock-mutation', 'locations'].indexOf(menuId) !== -1) return 'Dashboard & Laporan';
-      if (['inbound-supplier', 'dock', 'inventory', 'opening-stock', 'rack-barcode', 'rack-scanner', 'stock-adjustment', 'stock-opname', 'cycle-count', 'wh-transfer'].indexOf(menuId) !== -1) return 'Operasional Gudang';
+      if (['inbound-supplier', 'dock', 'inventory', 'opening-stock', 'rack-barcode', 'pallet-label', 'rack-scanner', 'stock-adjustment', 'stock-opname', 'cycle-count', 'wh-transfer'].indexOf(menuId) !== -1) return 'Operasional Gudang';
       if (['picking-list', 'outbound', 'delivery-tracking'].indexOf(menuId) !== -1) return 'Pengiriman & Surat Jalan';
       if (['employees', 'assets', 'vendor-evaluation', 'master-config', 'master-db', 'account', 'logs', 'sop-manager'].indexOf(menuId) !== -1) return 'Master Data & Sistem';
       return 'Lainnya';
@@ -162,15 +165,16 @@
 
     function getDefaultMenuAccess(role) {
       if (role === 'SUPER_ADMIN') return MENUS.map(function(m) { return m.id; });
-      if (role === 'KEPALA_GUDANG') return ['dashboard','inbound-supplier','inventory','opening-stock','locations','rack-scanner','occupancy','dock','picking-list','outbound','delivery-tracking','wh-transfer','stock-adjustment','stock-opname','cycle-count','stock-mutation','reports','rack-barcode','account','master-config','master-db','employees','assets','vendor-evaluation','sop-manager'];
-      if (role === 'ADMIN_LOGISTIK') return ['dashboard','inbound-supplier','inventory','opening-stock','locations','rack-scanner','occupancy','dock','picking-list','outbound','delivery-tracking','wh-transfer','stock-adjustment','stock-opname','cycle-count','stock-mutation','reports','rack-barcode','account','master-db','employees','assets','vendor-evaluation'];
-      if (role === 'STAFF_GUDANG') return ['dashboard','inventory','opening-stock','locations','rack-scanner','dock','picking-list','inbound-supplier','stock-opname','cycle-count','wh-transfer','stock-adjustment','account'];
+      if (role === 'KEPALA_GUDANG') return ['dashboard','inbound-supplier','inventory','opening-stock','locations','rack-scanner','occupancy','dock','picking-list','outbound','delivery-tracking','wh-transfer','stock-adjustment','stock-opname','cycle-count','stock-mutation','reports','rack-barcode','pallet-label','account','master-config','master-db','employees','assets','vendor-evaluation','sop-manager'];
+      if (role === 'ADMIN_LOGISTIK') return ['dashboard','inbound-supplier','inventory','opening-stock','locations','rack-scanner','occupancy','dock','picking-list','outbound','delivery-tracking','wh-transfer','stock-adjustment','stock-opname','cycle-count','stock-mutation','reports','rack-barcode','pallet-label','account','master-db','employees','assets','vendor-evaluation'];
+      if (role === 'STAFF_GUDANG') return ['dashboard','inventory','opening-stock','locations','rack-scanner','dock','picking-list','inbound-supplier','stock-opname','cycle-count','wh-transfer','stock-adjustment','pallet-label','account'];
       if (role === 'SECURITY_GATE') return ['dashboard','dock','outbound','delivery-tracking','account'];
       return ['dashboard','account'];
     }
 
     function migrateUserMenuAccess(user) {
       if (!user || Number(user.menuAccessVersion) >= MENU_ACCESS_VERSION) return user;
+      var previousVersion = Number(user.menuAccessVersion) || 0;
       var access = Array.isArray(user.accessMenuIds) ? user.accessMenuIds.slice() : getDefaultMenuAccess(user.role);
       var roleAccess = getDefaultMenuAccess(user.role);
       var addedModuleIds = MENUS.filter(function(menu) {
@@ -183,9 +187,13 @@
       var migrationMenuIds = roleAccess.filter(function(menuId) {
         return addedModuleIds.indexOf(menuId) !== -1 || (roleMigrationAccess[user.role] || []).indexOf(menuId) !== -1;
       }).concat(roleMigrationAccess[user.role] || []);
-      migrationMenuIds.forEach(function(menuId) {
-        if (access.indexOf(menuId) === -1) access.push(menuId);
-      });
+      if (previousVersion < 3) {
+        migrationMenuIds.forEach(function(menuId) {
+          if (access.indexOf(menuId) === -1) access.push(menuId);
+        });
+      }
+      if (roleAccess.indexOf('pallet-label') !== -1 && access.indexOf('pallet-label') === -1 &&
+          (access.indexOf('inventory') !== -1 || access.indexOf('rack-barcode') !== -1)) access.push('pallet-label');
       if (user.role === 'SUPER_ADMIN') {
         MENUS.forEach(function(menu) {
           if (access.indexOf(menu.id) === -1) access.push(menu.id);
@@ -210,6 +218,7 @@
       'inventory': ['Lihat Agregasi Total per SKU', 'Klik Baris SKU -> Detail Rak Terbuka ke Bawah', 'Upload Excel / Input Stok / Transfer Antar Rak', 'Rak Kosong Otomatis Bersih & Ledger Tercatat'],
       'locations': ['Filter Gudang atau Cari Kode Rak / SKU', 'Lihat Daftar Rak yang Terisi Stok', 'Cek Rincian SKU, Batch & Jumlah per Rak', 'Cetak Daftar Isi Rak Aktif'],
       'rack-barcode': ['Pahami Format SITE-ZONE-AISLE-RACK-LEVEL-BIN', 'Isi Rentang Generate Rak', 'Sistem Tolak Kode Rak Duplikat', 'Cetak Massal / Cetak Ulang Label Satuan'],
+      'pallet-label': ['Pilih SKU dan isi data pallet', 'Masukkan nomor awal dan jumlah lembar', 'Periksa QR dan cetak satu label per halaman A4'],
       'rack-scanner': ['Pindai QR / Barcode Rak dengan kamera atau scanner', 'Tinjau SKU, batch, qty, bucket & expired di rak', 'Gunakan hasil scan untuk filter barang DO / Surat Jalan', 'Buka hitung Stock Opname untuk rak terpilih'],
       'occupancy': ['Pilih Filter Gudang', 'Tinjau peta okupansi pallet tiap rak', 'Isi dimensi gudang, pallet, tier, utilisasi rak & staging', 'Bandingkan kapasitas pallet dan luas yang dibutuhkan; cetak PDF'],
       'dock': ['Catat Truk + Asal/Tujuan + SKU & Qty', 'Pilih Gudang, Armada & Karyawan PIC', 'Mulai Proses Bongkar/Muat', 'Selesaikan untuk Mencatat TAT'],
@@ -397,6 +406,7 @@
     var teamChatChannel = null;
     var teamChatBackendAvailable = false;
     var teamChatSending = false;
+    var teamChatMarkingRead = false;
     var retryTeamMessage = null;
 
     window.addEventListener('beforeunload', function(e) {
@@ -1649,6 +1659,24 @@
         });
     }
 
+    function callTeamChatMutation(action, payload) {
+      var userId = state.currentUserId;
+      var retries = 0;
+      function attempt() {
+        return callBackendApi(action, payload).then(function(result) {
+          if (result && !result.ok && result.error === 'Database sedang digunakan. Silakan coba lagi.' && retries < 2) {
+            retries++;
+            return new Promise(function(resolve) { setTimeout(resolve, 1000 * retries); }).then(function() {
+              if (!state.isAuthenticated || state.currentUserId !== userId) throw new Error('Sesi chat telah berakhir.');
+              return attempt();
+            });
+          }
+          return result;
+        });
+      }
+      return attempt();
+    }
+
     function setupTeamChatSync() {
       if ('BroadcastChannel' in window) {
         teamChatChannel = new BroadcastChannel('nexus-wms-team-chat');
@@ -1681,21 +1709,20 @@
         var cached = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
         if (Array.isArray(cached.teamMessages)) mergeTeamMessages(cached.teamMessages);
       } catch (e) {}
-      state.teamMessages.forEach(function(m) {
-        if (!m.readBy) m.readBy = [];
-        if (m.readBy.indexOf(u.id) === -1) m.readBy.push(u.id);
-      });
-      saveState(true);
       var unreadMessageIds = state.teamMessages.filter(function(m) {
-        return m.senderId !== u.id;
+        return m.senderId !== u.id && (!Array.isArray(m.readBy) || m.readBy.indexOf(u.id) === -1);
       }).map(function(m) { return m.id; });
-      if (teamChatBackendAvailable && unreadMessageIds.length) {
-        callBackendApi('markTeamMessagesRead', { userId: u.id, messageIds: unreadMessageIds })
+      if (teamChatBackendAvailable && unreadMessageIds.length && !teamChatMarkingRead) {
+        teamChatMarkingRead = true;
+        callTeamChatMutation('markTeamMessagesRead', { userId: u.id, messageIds: unreadMessageIds })
           .then(function(res) {
+            teamChatMarkingRead = false;
+            if (!state.isAuthenticated || state.currentUserId !== u.id) return;
             if (!res || !res.ok) throw new Error(res && res.error ? res.error : 'Gagal menandai pesan telah dibaca.');
             if (Array.isArray(res.messages)) mergeTeamMessages(res.messages);
           })
           .catch(function(error) {
+            teamChatMarkingRead = false;
             if (!state.isAuthenticated || state.currentUserId !== u.id) return;
             showToast('Status pesan gagal disimpan', error.message || 'Periksa koneksi backend.', 'error');
           });
@@ -1785,7 +1812,7 @@
       };
       teamChatSending = true;
       openTeamChat();
-      return callBackendApi('sendTeamMessage', { message: message })
+      return callTeamChatMutation('sendTeamMessage', { message: message })
         .then(function(res) {
           if (!res || !res.ok || !res.message) throw new Error(res && res.error ? res.error : 'Backend tidak mengonfirmasi penyimpanan pesan.');
           teamChatSending = false;

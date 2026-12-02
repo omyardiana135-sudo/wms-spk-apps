@@ -152,20 +152,32 @@ function apiCall(action, payload) {
 }
 
 function executeAction_(action, payload) {
-  const lock = LockService.getScriptLock();
+  let lock = null;
+  let locked = false;
   try {
-    if (!lock.tryLock(15000)) {
+    if (action === 'getTeamMessages') {
+      const sheet = SpreadsheetApp.openById(getSpreadsheetId_()).getSheetByName('TeamMessages');
+      if (sheet) return { ok: true, messages: listTeamMessages_(payload.limit, sheet) };
+    }
+    if (action === 'generateSop') return generateSopViaGeminiServer_(payload);
+    lock = LockService.getScriptLock();
+    if (!lock.tryLock(30000)) {
       return { ok: false, error: 'Database sedang digunakan. Silakan coba lagi.' };
     }
+    locked = true;
     switch (action) {
       case 'getAllState':
         return { ok: true, data: readFullDatabaseState_() };
       case 'getTeamMessages':
         return { ok: true, messages: listTeamMessages_(payload.limit) };
       case 'sendTeamMessage':
-        return saveTeamMessage_(payload.message);
+        const savedMessage = saveTeamMessage_(payload.message);
+        SpreadsheetApp.flush();
+        return savedMessage;
       case 'markTeamMessagesRead':
-        return markTeamMessagesRead_(payload.userId, payload.messageIds);
+        const readMessages = markTeamMessagesRead_(payload.userId, payload.messageIds);
+        SpreadsheetApp.flush();
+        return readMessages;
       case 'syncFullState':
         writeFullDatabaseState_(payload);
         return { ok: true, syncedAt: new Date().toISOString() };
@@ -174,15 +186,13 @@ function executeAction_(action, payload) {
           overwriteSheetRows_(SpreadsheetApp.openById(getSpreadsheetId_()), 'Racks', payload.racks);
         }
         return { ok: true, count: (payload && payload.racks && payload.racks.length) || 0 };
-      case 'generateSop':
-        return generateSopViaGeminiServer_(payload);
       default:
         return { ok: false, error: 'Unknown API action: ' + action };
     }
   } catch (err) {
     return { ok: false, error: err.message };
   } finally {
-    try { lock.releaseLock(); } catch (e) {}
+    if (locked) lock.releaseLock();
   }
 }
 
@@ -224,8 +234,11 @@ function generateSopViaGeminiServer_(payload) {
 
 function teamMessagesSheet_() {
   var ss = SpreadsheetApp.openById(getSpreadsheetId_());
-  ensureAllSheetsExist_(ss);
   var sheet = ss.getSheetByName('TeamMessages');
+  if (!sheet) {
+    ensureAllSheetsExist_(ss);
+    sheet = ss.getSheetByName('TeamMessages');
+  }
   if (!sheet) throw new Error('Sheet TeamMessages belum tersedia.');
   return sheet;
 }
@@ -243,8 +256,8 @@ function teamMessageFromRow_(row) {
   };
 }
 
-function listTeamMessages_(limit) {
-  var sheet = teamMessagesSheet_();
+function listTeamMessages_(limit, sheet) {
+  sheet = sheet || teamMessagesSheet_();
   var lastRow = sheet.getLastRow();
   var safeLimit = Math.max(1, Math.min(500, Math.floor(Number(limit) || 100)));
   if (lastRow < 2) return [];
@@ -293,15 +306,18 @@ function markTeamMessagesRead_(userId, messageIds) {
   if (lastRow < 2) return { ok: true, messages: [] };
   var rows = sheet.getRange(2, 1, lastRow - 1, 6).getValues();
   var messages = [];
+  var changed = false;
   rows.forEach(function (row, index) {
     if (!ids[String(row[0] || '')]) return;
     var message = teamMessageFromRow_(row);
     if (message.readBy.indexOf(userId) === -1) {
       message.readBy.push(userId);
-      sheet.getRange(index + 2, 6).setValue(JSON.stringify(message.readBy));
+      row[5] = JSON.stringify(message.readBy);
+      changed = true;
     }
     messages.push(message);
   });
+  if (changed) sheet.getRange(2, 6, rows.length, 1).setValues(rows.map(function(row) { return [row[5]]; }));
   return { ok: true, messages: messages };
 }
 

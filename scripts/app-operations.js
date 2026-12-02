@@ -24,6 +24,7 @@
           case 'opening-stock': renderOpeningStock(c); break;
           case 'locations': renderLocations(c); break;
           case 'rack-barcode': renderRackBarcode(c); break;
+          case 'pallet-label': renderPalletLabel(c); break;
           case 'rack-scanner': renderRackScanner(c); break;
           case 'occupancy': renderOccupancy(c); break;
           case 'dock': renderDock(c); break;
@@ -1763,6 +1764,118 @@
           '<table class="w-full text-left"><thead><tr class="border-b font-mono-code text-[11px] text-slate-500"><th>Kode &amp; Nama Rak' + C_TAG + 'th><th>Gudang' + C_TAG + 'th><th>Isi Barang &amp; Qty per SKU' + C_TAG + 'th><th class="text-right">Total di Rak' + C_TAG + 'th><th class="text-right">Aksi' + C_TAG + 'th>' + C_TAG + 'tr>' + C_TAG + 'thead><tbody class="divide-y">' + rows + C_TAG + 'tbody>' + C_TAG + 'table>'
         ) + renderCompactPagination('locations', pg)
       );
+    }
+
+    function renderPalletLabel(c) {
+      var skuOptions = (state.skuMaster || []).filter(function(item) { return !item.archivedAt; }).map(function(item) {
+        return '<option value="' + esc(item.sku) + '">' + esc(item.name) + '</option>';
+      }).join('');
+      var warehouseOptions = (state.warehouseCategories || []).filter(function(item) { return !item.archivedAt; }).map(function(item) {
+        return '<option value="' + esc(item.name) + '"></option>';
+      }).join('');
+      var logoNotice = getComp().logoDataUrl ? '' : '<p class="rounded-xl bg-amber-50 border border-amber-200 p-3 text-amber-800">Logo perusahaan belum tersedia. Unggah logo PT Solusi Pangan Kita di Pengaturan agar tercetak pada label.</p>';
+      c.innerHTML = et('section', 'rounded-2xl border bg-white p-5 space-y-4 text-xs',
+        et('div', '', et('h2', 'text-sm font-bold', 'Cetak Label Pallet A4') +
+          et('p', 'mt-1 text-slate-500', 'Satu label per lembar A4. Nomor dimulai dari isian Anda dan bertambah pada setiap lembar; periksa agar tidak memakai nomor yang sudah digunakan.')) +
+        logoNotice +
+        '<form onsubmit="printPalletLabels(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">' +
+          '<label class="font-semibold">Kode SKU<input id="pl-sku" list="pl-sku-options" maxlength="60" required onchange="fillPalletSku()" class="mt-1 w-full rounded-xl border px-3 py-2 font-normal" /><datalist id="pl-sku-options">' + skuOptions + '</datalist></label>' +
+          '<label class="font-semibold">Nama SKU<input id="pl-name" maxlength="100" required class="mt-1 w-full rounded-xl border px-3 py-2 font-normal" /></label>' +
+          '<label class="font-semibold">Qty per pallet<input id="pl-qty" type="number" min="0.001" step="any" required class="mt-1 w-full rounded-xl border px-3 py-2 font-normal" /></label>' +
+          '<label class="font-semibold">Satuan<input id="pl-uom" maxlength="20" required value="PCS" class="mt-1 w-full rounded-xl border px-3 py-2 font-normal" /></label>' +
+          '<label class="font-semibold">Nomor pallet awal<input id="pl-number" maxlength="40" required placeholder="Contoh PAL-001" class="mt-1 w-full rounded-xl border px-3 py-2 font-normal" /></label>' +
+          '<label class="font-semibold">Jumlah lembar<input id="pl-count" type="number" min="1" max="200" step="1" value="1" required class="mt-1 w-full rounded-xl border px-3 py-2 font-normal" /></label>' +
+          '<label class="font-semibold">Tanggal EXP<input id="pl-exp" type="date" required class="mt-1 w-full rounded-xl border px-3 py-2 font-normal" /></label>' +
+          '<label class="font-semibold">Status<select id="pl-status" class="mt-1 w-full rounded-xl border bg-white px-3 py-2 font-normal"><option>AVAILABLE</option><option>QUARANTINE</option><option>HOLD</option><option>DAMAGED</option></select></label>' +
+          '<label class="font-semibold">Lokasi gudang / rak<input id="pl-location" list="pl-warehouse-options" maxlength="100" required class="mt-1 w-full rounded-xl border px-3 py-2 font-normal" /><datalist id="pl-warehouse-options">' + warehouseOptions + '</datalist></label>' +
+          '<label class="font-semibold">Checker<input id="pl-checker" maxlength="80" required value="' + esc(getUser().name) + '" class="mt-1 w-full rounded-xl border px-3 py-2 font-normal" /></label>' +
+          '<label class="font-semibold">Tanggal pengecekan terakhir (opsional)<input id="pl-last-check" type="date" class="mt-1 w-full rounded-xl border px-3 py-2 font-normal" /></label>' +
+          '<div class="sm:col-span-2 lg:col-span-3"><button type="submit" class="rounded-xl bg-blue-700 px-5 py-2.5 font-semibold text-white cursor-pointer">Cetak Label</button></div>' +
+        '</form>'
+      );
+    }
+
+    function fillPalletSku() {
+      var sku = $('pl-sku').value.trim();
+      var item = (state.skuMaster || []).find(function(entry) { return !entry.archivedAt && entry.sku === sku; });
+      if (item) {
+        $('pl-name').value = item.name || '';
+        if (item.uom) $('pl-uom').value = item.uom;
+      }
+    }
+
+    function palletNumbers(start, count) {
+      var match = /^(.*?)(\d+)$/.exec(String(start).trim());
+      if (!match || !Number.isSafeInteger(Number(match[2])) || !Number.isInteger(count) || count < 1 || count > 200 ||
+          !Number.isSafeInteger(Number(match[2]) + count - 1)) return null;
+      var first = Number(match[2]);
+      return Array.from({ length: count }, function(_, index) {
+        return match[1] + String(first + index).padStart(match[2].length, '0');
+      });
+    }
+
+    function printPalletLabels(event) {
+      event.preventDefault();
+      var value = function(id) { return $(id).value.trim(); };
+      var sku = value('pl-sku'), name = value('pl-name'), qty = Number(value('pl-qty'));
+      var uom = value('pl-uom'), status = value('pl-status'), location = value('pl-location');
+      var checker = value('pl-checker'), expiry = value('pl-exp'), lastCheck = value('pl-last-check');
+      var numbers = palletNumbers(value('pl-number'), Number(value('pl-count')));
+      if (!sku || !name || !uom || !location || !checker || !expiry || !isFinite(qty) || qty <= 0 || !numbers) {
+        showToast('Data Label Tidak Valid', 'Lengkapi semua data; nomor awal harus berakhir dengan angka dan jumlah lembar 1–200.', 'error');
+        return;
+      }
+      if (typeof QRCode === 'undefined') {
+        showToast('QR Tidak Tersedia', 'Periksa koneksi, lalu muat ulang aplikasi sebelum mencetak.', 'error');
+        return;
+      }
+      var qr;
+      try {
+        var qrNode = document.createElement('div');
+        new QRCode(qrNode, { text: JSON.stringify({ nama_sku: name, kode_sku: sku, qty: qty, satuan: uom, status: status }), width: 256, height: 256, correctLevel: QRCode.CorrectLevel.M });
+        var canvas = qrNode.querySelector('canvas');
+        if (!canvas) throw new Error('Gambar QR tidak dapat dibuat.');
+        qr = canvas.toDataURL('image/png');
+      } catch (error) {
+        console.error('Gagal membuat QR label pallet:', error);
+        showToast('QR Gagal Dibuat', error.message || 'Periksa data label dan coba lagi.', 'error');
+        return;
+      }
+      var company = getComp(), printed = new Date().toLocaleString('id-ID');
+      var logo = company.logoDataUrl ? '<img class="pl-logo" src="' + esc(company.logoDataUrl) + '" alt="Logo perusahaan" />' : '';
+      var field = function(label, text) { return '<div class="pl-field"><span>' + esc(label) + '</span><strong>' + esc(text) + '</strong></div>'; };
+      var compact = name.length > 60 || sku.length > 30 || location.length > 40 || checker.length > 40 ||
+        uom.length > 10 || numbers.some(function(number) { return number.length > 24; });
+      var html = numbers.map(function(number) {
+        return '<section class="pl-label' + (compact ? ' pl-compact' : '') + '"><header>' + logo + '<div><strong>PT SOLUSI PANGAN KITA</strong><h1>LABEL PALLET</h1></div></header>' +
+          '<div class="pl-pallet"><span>NO. PALLET</span><strong>' + esc(number) + '</strong></div>' +
+          '<div class="pl-name"><span>NAMA SKU</span><strong>' + esc(name) + '</strong></div>' +
+          '<div class="pl-grid">' + field('KODE SKU', sku) + field('QTY', String(qty) + ' ' + uom) +
+            field('EXP', expiry) + field('STATUS', status) + field('LOKASI GUDANG', location) + field('CHECKER', checker) + '</div>' +
+          '<div class="pl-bottom"><div><div class="pl-check"><strong>PENGECEKAN TERAKHIR</strong><p>Tanggal: ' + esc(lastCheck || '........................................') + '</p><p>Nama / Paraf: ........................................</p></div>' +
+            '<p class="pl-date">Dicetak tanggal: ' + esc(printed) + '</p></div><img class="pl-qr" src="' + qr + '" alt="QR informasi SKU" /></div></section>';
+      }).join('');
+      var css = '@page{size:A4 portrait;margin:0}@media print{' +
+        '#wms-print-root{width:210mm!important;margin:0!important;padding:0!important}' +
+        '#wms-print-root .pl-label{box-sizing:border-box;width:210mm;height:297mm;padding:12mm;display:flex;flex-direction:column;gap:6mm;break-after:page;page-break-after:always;overflow:hidden}' +
+        '#wms-print-root .pl-label:last-child{break-after:auto;page-break-after:auto}' +
+        '#wms-print-root header{display:flex;align-items:center;gap:5mm;border-bottom:1mm solid #111;padding-bottom:4mm;font-size:15pt}' +
+        '#wms-print-root h1{font-size:23pt;margin:1mm 0 0}' +
+        '#wms-print-root .pl-logo{width:23mm;height:23mm;object-fit:contain}' +
+        '#wms-print-root .pl-pallet,#wms-print-root .pl-name,#wms-print-root .pl-field{border:0.5mm solid #111;padding:3mm;display:flex;flex-direction:column;gap:2mm;overflow-wrap:anywhere}' +
+        '#wms-print-root .pl-pallet span,#wms-print-root .pl-name span,#wms-print-root .pl-field span{font-size:11pt;font-weight:bold}' +
+        '#wms-print-root .pl-pallet strong{font-size:32pt}#wms-print-root .pl-name strong{font-size:23pt}' +
+        '#wms-print-root .pl-grid{display:grid;grid-template-columns:1fr 1fr;gap:3mm}' +
+        '#wms-print-root .pl-field{min-height:23mm;box-sizing:border-box}#wms-print-root .pl-field strong{font-size:17pt}' +
+        '#wms-print-root .pl-bottom{margin-top:auto;display:flex;justify-content:space-between;align-items:end;gap:4mm}' +
+        '#wms-print-root .pl-check{border:0.5mm solid #111;padding:3mm;font-size:12pt}#wms-print-root .pl-date{font-size:10pt}' +
+        '#wms-print-root .pl-qr{width:40mm;height:40mm;image-rendering:pixelated}' +
+        '#wms-print-root .pl-label.pl-compact{gap:3mm}' +
+        '#wms-print-root .pl-compact .pl-pallet strong{font-size:18pt}#wms-print-root .pl-compact .pl-name strong{font-size:15pt}' +
+        '#wms-print-root .pl-compact .pl-field strong{font-size:11pt}#wms-print-root .pl-compact .pl-field{min-height:18mm}' +
+        '#wms-print-root .pl-compact .pl-pallet,#wms-print-root .pl-compact .pl-name,#wms-print-root .pl-compact .pl-field{padding:2mm;gap:1mm}' +
+      '}';
+      openPrintModal('Label Pallet (' + numbers.length + ')', html, null, css);
     }
 
     /* MOD-04: GENERATOR KODE & BARCODE RAK */

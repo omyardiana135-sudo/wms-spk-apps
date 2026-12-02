@@ -374,6 +374,19 @@
       recommendationCell.textContent = grade.recommendation;
     }
 
+    function switchVendorEvaluationTab(tab) {
+      state.vendorEvaluationTab = tab === 'history' ? 'history' : 'form';
+      ['form', 'history'].forEach(function(name) {
+        var active = state.vendorEvaluationTab === name;
+        var panel = $('ve-tab-' + name), button = $('ve-tab-button-' + name);
+        if (panel) panel.classList.toggle('hidden', !active);
+        if (button) {
+          button.setAttribute('aria-selected', String(active));
+          button.className = active ? 'rounded-xl bg-blue-700 px-4 py-2 font-semibold text-white cursor-pointer' : 'rounded-xl border bg-white px-4 py-2 font-semibold text-slate-700 cursor-pointer';
+        }
+      });
+    }
+
     function renderVendorEvaluation(c) {
       if (!Array.isArray(state.vendorEvaluations)) state.vendorEvaluations = [];
       if (!Array.isArray(state.suppliers)) state.suppliers = [];
@@ -418,6 +431,7 @@
           : '<input type="date" value="' + esc(state.vendorEvaluationPeriodFrom) + '" onchange="state.vendorEvaluationPeriodFrom=this.value;renderActiveModule();" class="rounded-xl border px-3 py-2" aria-label="Tanggal mulai rekap" />' +
             '<input type="date" value="' + esc(state.vendorEvaluationPeriodTo) + '" onchange="state.vendorEvaluationPeriodTo=this.value;renderActiveModule();" class="rounded-xl border px-3 py-2" aria-label="Tanggal akhir rekap" />');
       var user = getUser();
+      var historyTab = state.vendorEvaluationTab === 'history';
 
       c.innerHTML = et('div', 'space-y-4 text-xs',
         et('div', 'grid grid-cols-1 sm:grid-cols-3 gap-3',
@@ -425,6 +439,10 @@
           et('div', 'rounded-2xl border bg-white p-4', et('div', 'text-slate-500', 'Rata-rata score berbobot') + et('div', 'mt-1 text-xl font-bold', avg.toFixed(1))) +
           et('div', 'rounded-2xl border bg-white p-4', et('div', 'text-slate-500', 'Rekomendasi A') + et('div', 'mt-1 text-xl font-bold', state.vendorEvaluations.filter(function(item) { return Number(item.weightedScore || 0) >= 80; }).length))
         ) +
+        '<div role="tablist" aria-label="Penilaian vendor" class="flex flex-wrap gap-2">' +
+          '<button id="ve-tab-button-form" type="button" role="tab" onclick="switchVendorEvaluationTab(\'form\')">Form Penilaian</button>' +
+          '<button id="ve-tab-button-history" type="button" role="tab" onclick="switchVendorEvaluationTab(\'history\')">Riwayat &amp; Rekap</button></div>' +
+        '<div id="ve-tab-form" role="tabpanel"' + (historyTab ? ' class="hidden"' : '') + '>' +
         et('section', 'rounded-2xl border bg-white p-4 md:p-5 space-y-3',
           et('div', 'flex flex-wrap items-start justify-between gap-2',
             et('div', '', et('h2', 'font-bold', 'Form Evaluasi Vendor Barang / Jasa') + et('p', 'mt-1 text-slate-500', 'Masukkan data aktual. Sistem menghitung nilai tiap indikator dan nilai akhir berbobot secara otomatis.')) +
@@ -445,13 +463,12 @@
             et('div', 'flex justify-end', '<button type="submit" class="rounded-xl bg-blue-700 px-5 py-2.5 font-semibold text-white cursor-pointer">Simpan Evaluasi' + C_TAG + 'button>') +
           C_TAG + 'form>'
         ) +
-        et('section', 'rounded-2xl border bg-white p-4 md:p-5 space-y-3',
-          et('h2', 'font-bold', 'Upload Penilaian Vendor') +
+        '<details class="mt-4 rounded-2xl border bg-white p-4 md:p-5"><summary class="font-bold cursor-pointer">Unduh / Upload Template Excel</summary><div class="mt-3 space-y-3">' +
           et('p', 'text-slate-500', 'Unduh template, isi data aktual dan kode vendor dari Master Data. Tanggal: YYYY-MM-DD; status garansi: COMPLIANT, LIMITED, atau NONCOMPLIANT; nilai Jasa: 20, 40, 60, 80, atau 100. Setiap penyimpanan menambahkan evaluasi baru.') +
           '<div class="flex flex-wrap gap-2"><button type="button" onclick="downloadVendorImportTemplate()" class="rounded-xl border px-3 py-2 font-semibold cursor-pointer">Unduh Template Excel' + C_TAG + 'button>' +
           '<label class="rounded-xl bg-blue-700 px-3 py-2 font-semibold text-white cursor-pointer">Pilih File Excel<input type="file" accept=".xlsx,.xls" onchange="uploadVendorEvaluations(event)" class="hidden" />' + C_TAG + 'label>' + C_TAG + 'div>' +
-          '<div id="ve-import-preview">' + renderVendorImportPreview() + C_TAG + 'div>'
-        ) +
+          '<div id="ve-import-preview">' + renderVendorImportPreview() + C_TAG + 'div></div></details></div>' +
+        '<div id="ve-tab-history" role="tabpanel" class="space-y-4' + (historyTab ? '' : ' hidden') + '">' +
         et('section', 'rounded-2xl border bg-white p-4 md:p-5 space-y-3',
           et('div', 'flex flex-wrap items-center justify-between gap-2',
             et('div', '', et('h2', 'font-bold', 'Akumulasi Penilaian per Vendor') + et('p', 'mt-1 text-slate-500', 'Rata-rata skor tiap indikator dalam periode, lalu dihitung dengan bobot indikator tetap. Vendor barang dan jasa direkap terpisah.')) +
@@ -474,8 +491,9 @@
           '<div class="overflow-x-auto"><table class="w-full text-left"><thead><tr class="border-b bg-slate-50"><th>Tanggal</th><th>Supplier</th><th>Kategori / Jenis</th><th class="text-right">Nilai</th><th class="text-center">Score</th><th>Rekomendasi</th><th>Dibuat oleh</th><th class="text-right">Aksi</th></tr></thead><tbody class="divide-y">' +
             (rows || '<tr><td colspan="8" class="py-8 text-center text-slate-400">Belum ada evaluasi vendor.</td></tr>') +
           C_TAG + 'tbody>' + C_TAG + 'table>' + C_TAG + 'div>' + renderCompactPagination('vendor-evaluation', pg)
-        )
+        ) + '</div>'
       );
+      switchVendorEvaluationTab(historyTab ? 'history' : 'form');
       updateVendorEvaluationScore();
     }
 
@@ -493,8 +511,47 @@
         nilai_jasa_spek: '', nilai_jasa_waktu: '', nilai_jasa_hasil: '', nilai_jasa_harga: '', nilai_jasa_tindak_lanjut: ''
       };
       try {
-        exportExcel([row, Object.assign({}, row, { kategori: 'JASA', jenis: 'Jasa transportasi' })],
-          'PenilaianVendor', 'Template_Penilaian_Vendor.xlsx');
+        var guide = [
+          ['Panduan pengisian', 'Isi sheet PenilaianVendor mulai baris 2. Satu baris = satu evaluasi. Jangan ubah nama kolom.'],
+          ['Langkah', 'Ganti ISI_KODE_VENDOR dengan kode vendor aktif dari Master Data. Pilih kategori BARANG atau JASA; kosong dianggap BARANG.'],
+          ['Langkah', 'Isi data aktual sesuai kategori. Simpan file, unggah, periksa seluruh pratinjau dan konfirmasi penyimpanan.'],
+          ['Langkah', 'Kolom kategori lain boleh kosong. Jangan mengunggah baris contoh tanpa melengkapinya.'],
+          ['Kolom', 'Kewajiban dan cara mengisi'],
+          ['kode_vendor', 'Wajib. Kode vendor aktif yang sama persis dengan Master Data, contoh SUP-001.'],
+          ['kategori', 'BARANG atau JASA. Jika kosong sistem menggunakan BARANG.'],
+          ['jenis', 'Wajib. Jenis barang atau jasa, contoh Bahan baku atau Jasa transportasi.'],
+          ['tanggal', 'Wajib. Tanggal evaluasi YYYY-MM-DD atau sel tanggal Excel yang valid.'],
+          ['dibuat_oleh', 'Opsional. Nama penilai; jika kosong menggunakan nama akun yang mengunggah.'],
+          ['diketahui_oleh', 'Opsional. Nama pemeriksa Purchasing.'],
+          ['tanggal_diketahui', 'Opsional. Tanggal diketahui YYYY-MM-DD atau sel tanggal Excel.'],
+          ['qty_po', 'BARANG: wajib, jumlah di PO lebih dari 0.'],
+          ['qty_diterima', 'BARANG: wajib, jumlah barang diterima; 0 atau lebih.'],
+          ['keterlambatan_hari', 'BARANG: wajib, hari keterlambatan; 0 jika tepat waktu atau lebih awal.'],
+          ['total_diterima', 'BARANG: wajib, total barang yang diperiksa, lebih dari 0.'],
+          ['jumlah_reject', 'BARANG: wajib, jumlah reject; 0 atau lebih dan tidak melebihi total_diterima.'],
+          ['harga_sebelumnya', 'BARANG: wajib, harga pembelian sebelumnya lebih dari 0.'],
+          ['harga_sekarang', 'BARANG: wajib, harga pembelian sekarang; 0 atau lebih.'],
+          ['respons_hari', 'BARANG: wajib, hari sampai respons retur; 0 atau lebih.'],
+          ['penyelesaian_hari', 'BARANG: wajib, hari sampai retur selesai; 0 atau lebih.'],
+          ['status_garansi', 'BARANG: wajib. COMPLIANT = sesuai, LIMITED = terbatas, NONCOMPLIANT = tidak sesuai.'],
+          ['klaim_hari', 'BARANG: wajib untuk COMPLIANT, hari penanganan klaim; 0 atau lebih.'],
+          ['dokumen_lengkap', 'BARANG: wajib, jumlah dokumen lengkap; 0 atau lebih dan tidak melebihi dokumen_wajib.'],
+          ['dokumen_wajib', 'BARANG: wajib, total dokumen wajib lebih dari 0.'],
+          ['nilai_jasa_spek', 'JASA: wajib, nilai kesesuaian spesifikasi: 20, 40, 60, 80, atau 100.'],
+          ['nilai_jasa_waktu', 'JASA: wajib, nilai ketepatan waktu: 20, 40, 60, 80, atau 100.'],
+          ['nilai_jasa_hasil', 'JASA: wajib, nilai hasil pekerjaan: 20, 40, 60, 80, atau 100.'],
+          ['nilai_jasa_harga', 'JASA: wajib, nilai harga: 20, 40, 60, 80, atau 100.'],
+          ['nilai_jasa_tindak_lanjut', 'JASA: wajib, nilai tindak lanjut komplain: 20, 40, 60, 80, atau 100.'],
+          ['Skala jasa', '100 = sangat baik; 80 = baik; 60 = cukup; 40 = di bawah rata-rata; 20 = buruk.']
+        ];
+        var workbook = XLSX.utils.book_new();
+        var dataSheet = XLSX.utils.json_to_sheet([row]);
+        var guideSheet = XLSX.utils.aoa_to_sheet(guide);
+        dataSheet['!cols'] = Object.keys(row).map(function() { return { wch: 22 }; });
+        guideSheet['!cols'] = [{ wch: 25 }, { wch: 95 }];
+        XLSX.utils.book_append_sheet(workbook, dataSheet, 'PenilaianVendor');
+        XLSX.utils.book_append_sheet(workbook, guideSheet, 'Panduan');
+        XLSX.writeFile(workbook, 'Template_Penilaian_Vendor.xlsx');
       } catch (error) {
         console.error('Gagal membuat template penilaian vendor:', error);
         showToast('Template Gagal Diunduh', error.message || 'Template tidak dapat dibuat.', 'error');
@@ -529,7 +586,7 @@
           return value.getFullYear() + '-' + String(value.getMonth() + 1).padStart(2, '0') + '-' + String(value.getDate()).padStart(2, '0');
         };
         var code = text('kode_vendor').toUpperCase();
-        var category = text('kategori').toUpperCase();
+        var category = text('kategori').toUpperCase() || 'BARANG';
         var date = dateText('tanggal');
         var approvalDate = dateText('tanggal_diketahui');
         var suppliers = state.suppliers.filter(function(item) { return !item.archivedAt && String(item.code || '').trim().toUpperCase() === code; });

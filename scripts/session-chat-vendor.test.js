@@ -6,6 +6,7 @@ const vm = require('node:vm');
 
 const core = fs.readFileSync(path.join(__dirname, 'app-core.js'), 'utf8');
 const workflows = fs.readFileSync(path.join(__dirname, 'app-workflows.js'), 'utf8');
+const operations = fs.readFileSync(path.join(__dirname, 'app-operations.js'), 'utf8');
 const backend = fs.readFileSync(path.join(__dirname, '..', 'backend.gs'), 'utf8');
 
 function storage(initial = {}) {
@@ -85,6 +86,16 @@ test('a removed account does not fall back to the first administrator', () => {
   assert.equal(nodes['login-screen'].classList.contains('hidden'), false);
 });
 
+test('pallet menu migration respects existing restricted access', () => {
+  const { c } = app();
+  const warehouseUser = { role: 'STAFF_GUDANG', menuAccessVersion: 3, accessMenuIds: ['inventory'] };
+  const restrictedUser = { role: 'STAFF_GUDANG', menuAccessVersion: 3, accessMenuIds: ['account'] };
+  c.migrateUserMenuAccess(warehouseUser);
+  c.migrateUserMenuAccess(restrictedUser);
+  assert.ok(warehouseUser.accessMenuIds.includes('pallet-label'));
+  assert.deepEqual(Array.from(restrictedUser.accessMenuIds), ['account']);
+});
+
 test('Enter sends chat; Shift+Enter and IME composition do not', () => {
   const { c } = app();
   let sends = 0;
@@ -158,7 +169,7 @@ function fakeChatBackend() {
     getRange(row, col, height, width) {
       return {
         getValues() { return rows.slice(row - 1, row - 1 + height).map(r => r.slice(col - 1, col - 1 + width)); },
-        setValue(value) { rows[row - 1][col - 1] = value; }
+        setValues(values) { values.forEach((value, i) => { rows[row - 1 + i][col - 1] = value[0]; }); }
       };
     }
   };
@@ -168,15 +179,15 @@ function fakeChatBackend() {
       waitLock() { if (held) throw new Error('nested lock'); held = true; },
       releaseLock() { held = false; }
     }; } },
-    SpreadsheetApp: { openById() { return { getSheetByName() { return sheet; } }; } }
+    SpreadsheetApp: { openById() { return { getSheetByName() { return sheet; } }; }, flush() {} }
   });
   vm.runInContext(backend, c);
   c.getSpreadsheetId_ = function() { return 'test'; };
   c.ensureAllSheetsExist_ = function() {};
-  return { c, rows };
+  return { c, rows, holdLock() { held = true; }, releaseLock() { held = false; } };
 }
 
-test('shared chat actions use one lock and persist messages and read status', () => {
+test('shared chat writes use one lock and persist messages and read status', () => {
   const { c, rows } = fakeChatBackend();
   const message = { id: 'm1', senderId: 'a', senderName: 'A', text: 'Hello', time: '2026-12-02', readBy: ['a'] };
   assert.equal(c.executeAction_('sendTeamMessage', { message }).ok, true);
@@ -184,6 +195,52 @@ test('shared chat actions use one lock and persist messages and read status', ()
   assert.equal(rows.length, 2);
   assert.equal(c.executeAction_('markTeamMessagesRead', { userId: 'b', messageIds: ['m1'] }).ok, true);
   assert.deepEqual(Array.from(c.executeAction_('getTeamMessages', { limit: 10 }).messages[0].readBy), ['a', 'b']);
+});
+
+test('chat reads remain available while unrelated database operations hold the lock', () => {
+  const server = fakeChatBackend();
+  server.rows.push(['m1', 'a', 'A', 'Hello', '2026-12-02', '["a"]']);
+  server.holdLock();
+  assert.equal(server.c.executeAction_('getTeamMessages', { limit: 10 }).messages[0].text, 'Hello');
+  assert.equal(server.c.executeAction_('sendTeamMessage', { message: {} }).error, 'Database sedang digunakan. Silakan coba lagi.');
+  assert.equal(server.c.executeAction_('sendTeamMessage', { message: {} }).ok, false);
+  server.releaseLock();
+});
+
+test('chat mutations retry a busy database without changing the message ID', async () => {
+  const { c } = app();
+  c.state.currentUserId = 'a';
+  c.state.isAuthenticated = true;
+  c.setTimeout = function(callback) { callback(); };
+  const ids = [];
+  c.callBackendApi = function(action, payload) {
+    ids.push(payload.message.id);
+    return Promise.resolve(ids.length === 1 ? { ok: false, error: 'Database sedang digunakan. Silakan coba lagi.' } : { ok: true });
+  };
+  assert.equal((await c.callTeamChatMutation('sendTeamMessage', { message: { id: 'm1' } })).ok, true);
+  assert.deepEqual(ids, ['m1', 'm1']);
+});
+
+test('opening chat marks only unread messages after backend confirmation', async () => {
+  const { c, nodes } = app();
+  nodes['team-chat-title'] = element();
+  c.state.users = [{ id: 'b', name: 'B', username: 'b', role: 'STAFF_GUDANG', status: 'ACTIVE' }];
+  c.state.currentUserId = 'b';
+  c.state.isAuthenticated = true;
+  c.state.teamMessages = [{ id: 'm1', senderId: 'a', senderName: 'A', text: 'Hello', time: '2026-12-03', readBy: ['a'] }];
+  c.teamChatBackendAvailable = true;
+  c.saveState = function() { return true; };
+  let resolve;
+  let calls = 0;
+  c.callBackendApi = function() { calls++; return new Promise(done => { resolve = done; }); };
+  c.openTeamChat();
+  c.openTeamChat();
+  assert.equal(calls, 1);
+  assert.equal(c.getChatUnreadCount(), 1);
+  resolve({ ok: true, messages: [{ id: 'm1', readBy: ['a', 'b'] }] });
+  await new Promise(done => setImmediate(done));
+  assert.equal(c.getChatUnreadCount(), 0);
+  assert.equal(calls, 1);
 });
 
 test('two accounts exchange a message through shared chat storage', async () => {
@@ -261,4 +318,61 @@ test('vendor presets match scores and spreadsheet preview validates all rows bef
   c.renderActiveModule = function() {};
   c.saveVendorEvaluationImport();
   assert.equal(c.state.vendorEvaluations.length, 2);
+});
+
+test('vendor template has an instruction sheet and blank category defaults to goods', () => {
+  const { c } = app();
+  vm.runInContext(workflows, c);
+  c.state.users = [{ id: 'u1', name: 'Evaluator', role: 'SUPER_ADMIN', status: 'ACTIVE' }];
+  c.state.currentUserId = 'u1';
+  c.state.suppliers = [{ id: 's1', code: 'SUP-1', name: 'Supplier' }];
+  const sheets = [];
+  c.XLSX = {
+    utils: {
+      book_new() { return {}; },
+      json_to_sheet(rows) { return { rows }; },
+      aoa_to_sheet(rows) { return { rows }; },
+      book_append_sheet(book, sheet, name) { sheets.push({ name, sheet }); }
+    },
+    writeFile() {}
+  };
+  c.downloadVendorImportTemplate();
+  assert.deepEqual(sheets.map(s => s.name), ['PenilaianVendor', 'Panduan']);
+  assert.equal(sheets[0].sheet.rows[0].kategori, 'BARANG');
+  assert.ok(sheets[1].sheet.rows.some(row => row[0] === 'jumlah_reject'));
+  const row = { kode_vendor: 'SUP-1', kategori: '', jenis: 'Bahan baku', tanggal: '2026-12-03', qty_po: 100, qty_diterima: 100,
+    keterlambatan_hari: 0, total_diterima: 100, jumlah_reject: 0, harga_sebelumnya: 100, harga_sekarang: 100,
+    respons_hari: 0, penyelesaian_hari: 0, status_garansi: 'COMPLIANT', klaim_hari: 0, dokumen_lengkap: 1, dokumen_wajib: 1 };
+  assert.equal(c.prepareVendorImport([row])[0].record.category, 'BARANG');
+});
+
+test('pallet labels use the selected starting number and QR data on each A4 page', () => {
+  const { c, nodes } = app();
+  vm.runInContext(operations, c);
+  const fields = { sku: 'SKU-01', name: 'Tepung', qty: '24', uom: 'BOX', status: 'AVAILABLE',
+    location: 'Gudang A', checker: 'Petugas', exp: '2027-01-01', 'last-check': '', number: 'PAL-009', count: '3' };
+  for (const [key, value] of Object.entries(fields)) nodes['pl-' + key] = { value };
+  let encoded;
+  c.document.createElement = () => ({ querySelector: () => ({ toDataURL: () => 'data:image/png;base64,QR' }) });
+  c.QRCode = function(node, options) { encoded = JSON.parse(options.text); };
+  c.QRCode.CorrectLevel = { M: 0 };
+  c.getComp = () => ({ logoDataUrl: 'data:image/png;base64,LOGO' });
+  let printed;
+  c.openPrintModal = (title, html, before, css) => { printed = { title, html, css }; };
+  c.showToast = () => {};
+  c.printPalletLabels({ preventDefault() {} });
+  assert.equal(encoded.nama_sku, 'Tepung');
+  assert.equal(encoded.kode_sku, 'SKU-01');
+  assert.equal(encoded.qty, 24);
+  assert.equal(encoded.status, 'AVAILABLE');
+  for (const number of ['PAL-009', 'PAL-010', 'PAL-011']) assert.ok(printed.html.includes(number));
+  assert.equal((printed.html.match(/class="pl-label"/g) || []).length, 3);
+  assert.ok(printed.css.includes('size:A4'));
+  nodes['pl-name'].value = 'N'.repeat(100);
+  c.printPalletLabels({ preventDefault() {} });
+  assert.ok(printed.html.includes('class="pl-label pl-compact"'));
+  nodes['pl-number'].value = 'PAL';
+  printed = null;
+  c.printPalletLabels({ preventDefault() {} });
+  assert.equal(printed, null);
 });
