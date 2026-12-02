@@ -411,39 +411,54 @@ test('vendor template has an instruction sheet and blank category defaults to go
   assert.equal(c.prepareVendorImport([row])[0].record.category, 'BARANG');
 });
 
-test('pallet labels use the selected starting number and QR data on each A4 page', () => {
+test('pallet labels need no rack and encode each pallet number in a single QR', () => {
   const { c, nodes } = app();
   vm.runInContext(operations, c);
   const fields = { sku: 'SKU-01', name: 'Tepung', qty: '24', uom: 'BOX', status: 'AVAILABLE',
-    warehouse: 'wh1', rack: 'R01', checker: 'Petugas', exp: '2027-01-01', arrival: '2026-12-03',
+    warehouse: 'wh1', checker: 'Petugas', exp: '2027-01-01', arrival: '2026-12-03',
     notes: '', 'last-check': '', number: 'PAL-009', count: '3' };
   for (const [key, value] of Object.entries(fields)) nodes['pl-' + key] = { value };
   c.state.warehouseCategories = [{ id: 'wh1', code: 'W1', name: 'Gudang A' }];
-  c.state.racks = [{ code: 'R01', warehouseCategoryId: 'wh1' }];
-  let encoded;
+  const encoded = [];
   c.document.createElement = () => ({ querySelector: () => ({ toDataURL: () => 'data:image/png;base64,QR' }) });
-  c.document.createElementNS = () => ({ outerHTML: '<svg></svg>' });
-  c.QRCode = function(node, options) { encoded = JSON.parse(options.text); };
+  c.QRCode = function(node, options) { encoded.push(JSON.parse(options.text)); };
   c.QRCode.CorrectLevel = { M: 0 };
-  c.JsBarcode = function() {};
   c.getComp = () => ({ logoDataUrl: 'data:image/png;base64,LOGO' });
+  c.getUser = () => ({ name: 'Petugas' });
+  const form = {};
+  c.renderPalletLabel(form);
+  assert.doesNotMatch(form.innerHTML, /pl-rack|Kode rak/);
   let printed;
   c.openPrintModal = (title, html, before, css) => { printed = { title, html, css }; };
   c.showToast = () => {};
   c.printPalletLabels({ preventDefault() {} });
-  assert.equal(encoded.nama_sku, 'Tepung');
-  assert.equal(encoded.kode_sku, 'SKU-01');
-  assert.equal(encoded.qty, 24);
-  assert.equal(encoded.status, 'AVAILABLE');
-  assert.equal(encoded.no_pallet, 'PAL-011');
+  assert.deepEqual(encoded.map(item => item.no_pallet), ['PAL-009', 'PAL-010', 'PAL-011']);
+  for (const item of encoded) {
+    assert.equal(item.nama_sku, 'Tepung');
+    assert.equal(item.kode_sku, 'SKU-01');
+    assert.equal(item.qty, 24);
+    assert.equal(item.status, 'AVAILABLE');
+    assert.equal(item.gudang, 'wh1');
+    assert.equal(item.tanggal_kedatangan, '2026-12-03');
+    assert.equal(item.exp, '2027-01-01');
+    assert.equal(item.checker, 'Petugas');
+    assert.equal(item.keterangan, '');
+    assert.equal(Object.hasOwn(item, 'rak'), false);
+  }
   for (const number of ['PAL-009', 'PAL-010', 'PAL-011']) assert.ok(printed.html.includes(number));
   assert.equal((printed.html.match(/class="pl-label"/g) || []).length, 3);
+  assert.equal((printed.html.match(/class="pl-qr"/g) || []).length, 3);
+  assert.doesNotMatch(printed.html, /<svg|LOKASI GUDANG \/ RAK/);
   assert.ok(printed.css.includes('size:A4'));
   nodes['pl-name'].value = 'N'.repeat(100);
   c.printPalletLabels({ preventDefault() {} });
   assert.ok(printed.html.includes('class="pl-label pl-compact"'));
   nodes['pl-number'].value = 'PAL';
   printed = null;
+  c.printPalletLabels({ preventDefault() {} });
+  assert.equal(printed, null);
+  nodes['pl-number'].value = 'PAL-009';
+  nodes['pl-warehouse'].value = 'missing';
   c.printPalletLabels({ preventDefault() {} });
   assert.equal(printed, null);
 });
