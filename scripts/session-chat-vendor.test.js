@@ -108,7 +108,7 @@ test('Enter sends chat; Shift+Enter and IME composition do not', () => {
   assert.equal(prevented, true);
 });
 
-test('chat messages are sent only after backend confirmation and can be retried without duplication', async () => {
+test('chat messages appear immediately, report failure and retry with the same ID', async () => {
   const { c, nodes } = app();
   nodes['team-chat-text'] = { value: 'Hello team' };
   c.state.users = [{ id: 'a', name: 'A', username: 'a', role: 'STAFF_GUDANG', status: 'ACTIVE' }];
@@ -119,23 +119,28 @@ test('chat messages are sent only after backend confirmation and can be retried 
   c.renderApp = function() {};
   c.showToast = function() {};
   c.saveState = function() { return true; };
-  let firstId;
+  let firstId, finishFirst;
   c.callBackendApi = function(action, payload) {
     firstId = payload.message.id;
-    return Promise.resolve({ ok: false, error: 'network error' });
+    return new Promise(resolve => { finishFirst = resolve; });
   };
   const event = { preventDefault() {} };
-  await c.sendTeamChat(event);
+  const pending = c.sendTeamChat(event);
+  assert.equal(nodes['team-chat-text'].value, '');
+  assert.equal(c.teamChatPending.length, 1);
+  assert.equal(c.teamChatPending[0].status, 'sending');
   assert.equal(c.state.teamMessages.length, 0);
-  assert.equal(nodes['team-chat-text'].value, 'Hello team');
+  finishFirst({ ok: false, error: 'network error' });
+  await pending;
+  assert.equal(c.teamChatPending[0].status, 'failed');
   c.teamChatBackendAvailable = true;
   c.callBackendApi = function(action, payload) {
     assert.equal(payload.message.id, firstId);
     return Promise.resolve({ ok: true, message: payload.message });
   };
-  await c.sendTeamChat(event);
+  await c.retryTeamChat(firstId);
   assert.equal(c.state.teamMessages.length, 1);
-  assert.equal(nodes['team-chat-text'].value, '');
+  assert.equal(c.teamChatPending.length, 0);
 });
 
 test('a chat send finishing after logout does not reopen the panel', async () => {
@@ -158,6 +163,66 @@ test('a chat send finishing after logout does not reopen the panel', async () =>
   await send;
   assert.equal(nodes['team-chat-panel'].classList.contains('hidden'), true);
   assert.equal(c.state.teamMessages.length, 0);
+});
+
+test('multiple pending messages remain recoverable after a refresh', async () => {
+  const session = storage();
+  const { c, nodes } = app(storage(), session);
+  nodes['team-chat-text'] = { value: 'One' };
+  c.state.users = [{ id: 'a', name: 'A', username: 'a', role: 'STAFF_GUDANG', status: 'ACTIVE' }];
+  c.state.currentUserId = 'a';
+  c.state.isAuthenticated = true;
+  c.openTeamChat = function() {};
+  c.callBackendApi = function() { return new Promise(() => {}); };
+  c.sendTeamChat({ preventDefault() {} });
+  nodes['team-chat-text'].value = 'Two';
+  c.sendTeamChat({ preventDefault() {} });
+  assert.equal(c.teamChatPending.length, 2);
+  const restored = app(storage(), session).c.teamChatPending;
+  assert.deepEqual(Array.from(restored, item => item.message.text), ['One', 'Two']);
+  assert.ok(restored.every(item => item.status === 'failed'));
+});
+
+test('a message found on the backend is not marked failed if its send response is lost', async () => {
+  const { c, nodes } = app();
+  nodes['team-chat-text'] = { value: 'Already saved' };
+  c.state.users = [{ id: 'a', name: 'A', username: 'a', role: 'STAFF_GUDANG', status: 'ACTIVE' }];
+  c.state.currentUserId = 'a';
+  c.state.isAuthenticated = true;
+  c.openTeamChat = function() {};
+  c.renderApp = function() {};
+  let fail;
+  c.callBackendApi = () => new Promise((resolve, reject) => { fail = reject; });
+  const sending = c.sendTeamChat({ preventDefault() {} });
+  c.mergeTeamMessages([c.teamChatPending[0].message]);
+  fail(new Error('Response lost'));
+  await sending;
+  assert.equal(c.teamChatPending.length, 0);
+  assert.equal(c.state.teamMessages.length, 1);
+});
+
+test('print waits for asynchronous image preparation', async () => {
+  const { c } = app();
+  function container() {
+    return {
+      appendChild(node) { node.parentNode = this; },
+      removeChild(node) { node.parentNode = null; }
+    };
+  }
+  c.document.head = container();
+  c.document.body = container();
+  c.document.createElement = () => ({});
+  c.window.removeEventListener = () => {};
+  c.setTimeout = () => 1;
+  c.clearTimeout = () => {};
+  let printCalls = 0;
+  let ready;
+  c.window.print = () => { printCalls++; };
+  c.openPrintModal('Test', '<img>', () => new Promise(resolve => { ready = resolve; }));
+  assert.equal(printCalls, 0);
+  ready();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(printCalls, 1);
 });
 
 function fakeChatBackend() {
@@ -350,12 +415,17 @@ test('pallet labels use the selected starting number and QR data on each A4 page
   const { c, nodes } = app();
   vm.runInContext(operations, c);
   const fields = { sku: 'SKU-01', name: 'Tepung', qty: '24', uom: 'BOX', status: 'AVAILABLE',
-    location: 'Gudang A', checker: 'Petugas', exp: '2027-01-01', 'last-check': '', number: 'PAL-009', count: '3' };
+    warehouse: 'wh1', rack: 'R01', checker: 'Petugas', exp: '2027-01-01', arrival: '2026-12-03',
+    notes: '', 'last-check': '', number: 'PAL-009', count: '3' };
   for (const [key, value] of Object.entries(fields)) nodes['pl-' + key] = { value };
+  c.state.warehouseCategories = [{ id: 'wh1', code: 'W1', name: 'Gudang A' }];
+  c.state.racks = [{ code: 'R01', warehouseCategoryId: 'wh1' }];
   let encoded;
   c.document.createElement = () => ({ querySelector: () => ({ toDataURL: () => 'data:image/png;base64,QR' }) });
+  c.document.createElementNS = () => ({ outerHTML: '<svg></svg>' });
   c.QRCode = function(node, options) { encoded = JSON.parse(options.text); };
   c.QRCode.CorrectLevel = { M: 0 };
+  c.JsBarcode = function() {};
   c.getComp = () => ({ logoDataUrl: 'data:image/png;base64,LOGO' });
   let printed;
   c.openPrintModal = (title, html, before, css) => { printed = { title, html, css }; };
@@ -365,6 +435,7 @@ test('pallet labels use the selected starting number and QR data on each A4 page
   assert.equal(encoded.kode_sku, 'SKU-01');
   assert.equal(encoded.qty, 24);
   assert.equal(encoded.status, 'AVAILABLE');
+  assert.equal(encoded.no_pallet, 'PAL-011');
   for (const number of ['PAL-009', 'PAL-010', 'PAL-011']) assert.ok(printed.html.includes(number));
   assert.equal((printed.html.match(/class="pl-label"/g) || []).length, 3);
   assert.ok(printed.css.includes('size:A4'));
