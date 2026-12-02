@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#1d4ed8" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <title>PT Solusi Pangan Kita — NexusWMS Enterprise</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    body { font-family: 'DM Sans', 'Inter', system-ui, sans-serif; background: #f1f5f9; color: #0f172a; margin: 0; }
+    .font-mono-code { font-family: 'JetBrains Mono', monospace; }
+    .hidden { display: none !important; }
+    .doc-table { width: 100%; border-collapse: collapse; border: 1.5px solid #0f172a; }
+    .doc-table th, .doc-table td { border: 1.5px solid #0f172a; padding: 7px 9px; }
+    .doc-table th { background: #e2e8f0; color: #0f172a; font-weight: 800; }
+    .searchable-select-wrap { position: relative; min-width: 0; }
+    .searchable-select-input { width: 100%; min-height: 38px; }
+    .searchable-select-wrap select { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+    .rack-allocation-editor { container-type: inline-size; min-width: 0; }
+    .rack-allocation-row { grid-template-columns: minmax(0, 1fr) 8rem auto; }
+    .rack-allocation-row > .searchable-select-wrap { width: 100%; min-width: 0; }
+    @container (max-width: 28rem) {
+      .rack-allocation-row { grid-template-columns: minmax(0, 1fr) auto; }
+      .rack-allocation-row > .searchable-select-wrap,
+      .rack-allocation-row > .rack-allocation-rack { grid-column: 1 / -1; }
+      .rack-allocation-row > .rack-allocation-qty { grid-column: 1; }
+      .rack-allocation-row > button { grid-column: 2; }
+    }
+    .searchable-select-options {
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      right: 0;
+      z-index: 70;
+      display: none;
+      max-height: 220px;
+      overflow-y: auto;
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      background: #fff;
+      box-shadow: 0 10px 24px rgba(15, 23, 42, .14);
+    }
+    .searchable-select-options.open { display: block; }
+    .searchable-select-option {
+      display: block;
+      width: 100%;
+      padding: 9px 12px;
+      border: 0;
+      background: #fff;
+      color: #0f172a;
+      text-align: left;
+      cursor: pointer;
+    }
+    .searchable-select-option:hover,
+    .searchable-select-option.active { background: #eff6ff; color: #1d4ed8; }
+    .searchable-select-empty { padding: 10px 12px; color: #64748b; }
+    @media (max-width: 640px) {
+      #login-screen { align-items: flex-start; overflow-y: auto; }
+      #login-screen > div { border-radius: 18px; }
+      #app-shell main, #app-shell header { padding-left: 12px; padding-right: 12px; }
+      .overflow-x-auto { -webkit-overflow-scrolling: touch; }
+      input, select, button { max-width: 100%; }
+    }
+    #module-content {
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    #module-content h1 { font-size: 18px !important; line-height: 1.35; }
+    #module-content h2 { font-size: 15px !important; line-height: 1.35; }
+    #module-content h3 { font-size: 14px !important; line-height: 1.35; }
+    #module-content p { font-size: 12px !important; line-height: 1.45; }
+    #module-content button,
+    #module-content input,
+    #module-content select,
+    #module-content textarea {
+      font-size: 12px !important;
+    }
+    #module-content table {
+      width: 100% !important;
+      min-width: 0 !important;
+      table-layout: auto;
+      font-size: 12px !important;
+    }
+    #module-content th,
+    #module-content td {
+      padding: 7px 8px !important;
+      font-size: 12px !important;
+      line-height: 1.35;
+      vertical-align: middle;
+      overflow-wrap: anywhere;
+    }
+    #module-content .text-xl,
+    #module-content .text-2xl,
+    #module-content .text-3xl {
+      font-size: 15px !important;
+    }
+    #module-content .overflow-x-auto {
+      max-width: 100%;
+      overflow-x: auto;
+    }
+    @media (max-width: 640px) {
+      #module-content {
+        font-size: 11px;
+      }
+      #module-content th,
+      #module-content td {
+        padding: 6px 5px !important;
+        font-size: 11px !important;
+      }
+    }
+    .searchable-select-input {
+      height: 38px;
+      padding-left: 12px !important;
+      padding-right: 32px !important;
+      border: 1px solid #cbd5e1;
+      color: #334155;
+    }
+    .searchable-select-input::placeholder { color: #94a3b8; }
+    #sidebar {
+      background: #ffffff !important;
+      color: #334155;
+      border-right: 1px solid #e2e8f0;
+      width: 17.5rem;
+    }
+    #sidebar > div:first-child {
+      background: #ffffff;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    #sidebar-comp-name { color: #0f172a; font-family: 'DM Sans', sans-serif; font-size: 13px; }
+    #sidebar > div:nth-child(2) {
+      background: #ffffff !important;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    #sidebar-user-name { color: #0f172a; }
+    #sidebar-user-title { color: #94a3b8; }
+    #sidebar-user-role {
+      background: #eff6ff !important;
+      color: #2563eb !important;
+      border-color: #dbeafe !important;
+    }
+    #sidebar-user-id { color: #94a3b8; }
+    #sidebar-nav { padding: 10px 12px 14px; }
+    #sidebar-nav details {
+      border: 0;
+      margin-bottom: 2px;
+      background: transparent !important;
+    }
+    #sidebar-nav details > summary {
+      position: relative;
+      min-height: 38px;
+      display: flex;
+      align-items: center;
+      list-style: none;
+      padding: 8px 10px 8px 12px !important;
+      color: #94a3b8 !important;
+      font-family: 'DM Sans', sans-serif;
+      font-size: 10.5px !important;
+      letter-spacing: .08em;
+    }
+    #sidebar-nav details > summary::-webkit-details-marker { display: none; }
+    #sidebar-nav details > summary::after {
+      content: '';
+      position: absolute;
+      right: 12px;
+      width: 6px;
+      height: 6px;
+      border-right: 1.5px solid #94a3b8;
+      border-bottom: 1.5px solid #94a3b8;
+      transform: rotate(45deg);
+      transition: transform .16s ease;
+    }
+    #sidebar-nav details[open] > summary::after { transform: rotate(225deg); }
+    #sidebar-nav details > div { padding: 2px 0 6px !important; }
+    #sidebar-nav button {
+      min-height: 40px;
+      margin: 1px 0;
+      border: 0 !important;
+      border-radius: 10px !important;
+      padding: 9px 12px !important;
+      color: #334155 !important;
+      background: transparent !important;
+      box-shadow: none !important;
+      font-family: 'DM Sans', sans-serif;
+      font-size: 12.5px !important;
+      font-weight: 500;
+    }
+    #sidebar-nav button:hover {
+      background: #f8fafc !important;
+      color: #0f172a !important;
+    }
+    #sidebar-nav button[aria-current="page"] {
+      background: #eef2f7 !important;
+      color: #0f172a !important;
+      font-weight: 700;
+    }
+    #sidebar-nav button span:first-child { white-space: nowrap; }
+    #sidebar-nav button span.rounded-full,
+    #sidebar-nav button span.ml-1\.5 {
+      background: #fef2f2 !important;
+      color: #f43f5e !important;
+    }
+    #sidebar > div:last-child {
+      background: #ffffff !important;
+      border-top: 1px solid #f1f5f9;
+    }
+    #sidebar-footer-comp { color: #94a3b8; }
+    #sidebar-nav button .menu-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      margin-right: 8px;
+      color: #94a3b8;
+      flex: 0 0 auto;
+    }
+    #sidebar-nav button[aria-current="page"] .menu-icon { color: #2563eb; }
+    #digital-clock { letter-spacing: .04em; }
+    #team-chat-list { scrollbar-width: thin; }
+    #team-chat-panel {
+      animation: chat-pop-in .16s ease-out;
+    }
+    #notification-panel {
+      animation: chat-pop-in .16s ease-out;
+    }
+    @keyframes chat-pop-in {
+      from { opacity: 0; transform: translateY(10px) scale(.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    html[data-theme="dark"] #team-chat-panel,
+    html[data-theme="dark"] #team-chat-panel header,
+    html[data-theme="dark"] #notification-panel,
+    html[data-theme="dark"] #notification-panel header { background: #111827 !important; border-color: #334155 !important; }
+    html[data-theme="dark"] #team-chat-body,
+    html[data-theme="dark"] #team-chat-list { background: #111827 !important; color: #e2e8f0; }
+    html[data-theme="dark"] #notification-panel,
+    html[data-theme="dark"] #notification-panel #notif-list { background: #111827 !important; color: #e2e8f0; }
+    html[data-theme="dark"] #notification-panel #notif-list button { color: #e2e8f0 !important; }
+    html[data-theme="dark"] #notification-panel #notif-list .text-slate-900,
+    html[data-theme="dark"] #notification-panel #notif-list .text-slate-600,
+    html[data-theme="dark"] #notification-panel #notif-list .text-slate-400 { color: #cbd5e1 !important; }
+    html[data-theme="dark"] #team-chat-body .bg-slate-50,
+    html[data-theme="dark"] #team-chat-body .border-slate-200,
+    html[data-theme="dark"] #team-chat-body textarea { background: #1f2937 !important; border-color: #475569 !important; color: #e2e8f0; }
+    html[data-theme="dark"] body,
+    html[data-theme="dark"] #app-shell,
+    html[data-theme="dark"] #app-shell main,
+    html[data-theme="dark"] #module-content,
+    html[data-theme="dark"] #crud-modal { background: #0f172a !important; color: #e2e8f0; }
+    html[data-theme="dark"] #sidebar,
+    html[data-theme="dark"] #sidebar > div,
+    html[data-theme="dark"] #app-shell header,
+    html[data-theme="dark"] #crud-modal header { background: #111827 !important; border-color: #1f2937 !important; }
+    html[data-theme="dark"] #sidebar-nav button { color: #cbd5e1 !important; }
+    html[data-theme="dark"] #sidebar-nav button:hover { background: #1f2937 !important; color: #fff !important; }
+    html[data-theme="dark"] #sidebar-nav button[aria-current="page"] { background: #1e3a5f !important; color: #fff !important; }
+    html[data-theme="dark"] #sidebar-nav details > summary { color: #94a3b8 !important; }
+    html[data-theme="dark"] #app-shell header,
+    html[data-theme="dark"] #app-shell header button,
+    html[data-theme="dark"] #digital-clock,
+    html[data-theme="dark"] #header-digital-clock,
+    html[data-theme="dark"] #theme-toggle,
+    html[data-theme="dark"] #language-toggle,
+    html[data-theme="dark"] #team-chat-btn,
+    html[data-theme="dark"] #topbar-notif-btn,
+    html[data-theme="dark"] #topbar-logout-btn { background: #111827 !important; color: #cbd5e1 !important; border-color: #334155 !important; }
+    html[data-theme="dark"] #module-content .bg-white,
+    html[data-theme="dark"] #crud-modal-body .bg-white,
+    html[data-theme="dark"] #crud-modal-body { background-color: #111827 !important; color: #e2e8f0; }
+    html[data-theme="dark"] #module-content .border,
+    html[data-theme="dark"] #module-content .border-slate-200,
+    html[data-theme="dark"] #module-content .border-slate-100,
+    html[data-theme="dark"] #crud-modal-body .border { border-color: #334155 !important; }
+    html[data-theme="dark"] #module-content .text-slate-900,
+    html[data-theme="dark"] #module-content h1,
+    html[data-theme="dark"] #module-content h2,
+    html[data-theme="dark"] #module-content h3,
+    html[data-theme="dark"] #crud-modal-body h1,
+    html[data-theme="dark"] #crud-modal-body h2,
+    html[data-theme="dark"] #crud-modal-body h3 { color: #f8fafc !important; }
+    html[data-theme="dark"] #module-content .text-slate-700,
+    html[data-theme="dark"] #module-content .text-slate-600,
+    html[data-theme="dark"] #module-content .text-slate-500,
+    html[data-theme="dark"] #crud-modal-body .text-slate-700,
+    html[data-theme="dark"] #crud-modal-body .text-slate-600 { color: #cbd5e1 !important; }
+    @media print {
+      @page { margin: 12mm; }
+      body { background: #ffffff !important; }
+      #login-screen, #app-shell, #crud-modal, #toast-container, .no-print { display: none !important; }
+      .doc-table, .doc-table th, .doc-table td {
+        border: 1.5px solid #0f172a !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .print-page-break { break-inside: avoid; page-break-inside: avoid; }
+    }
+  </style>
+  <script>
+    window.onerror = function(msg, src, line) {
+      var b = document.getElementById('boot-err');
+      if (b) { b.textContent = 'Runtime Notice: ' + msg + ' (Baris ' + line + ')'; b.style.display = 'block'; }
+    };
+  </script>
+</head>
+<body class="antialiased selection:bg-blue-700 selection:text-white">
+  <div id="boot-err" style="display:none;background:#991b1b;color:#fff;padding:8px 16px;font-size:12px;font-family:monospace;"></div>
+
+  <!-- LOGIN SCREEN -->
+  <div id="login-screen" class="min-h-screen w-full bg-slate-950 flex items-center justify-center p-4 lg:p-8">
+    <div class="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 rounded-3xl overflow-hidden shadow-2xl border border-slate-800 bg-white">
+      <div class="lg:col-span-5 bg-slate-900 text-white p-8 lg:p-10 flex flex-col justify-between">
+        <div class="space-y-6">
+          <div class="flex items-center gap-3">
+            <div id="login-logo-box" class="w-12 h-12 rounded-2xl bg-blue-700 flex items-center justify-center font-bold overflow-hidden shrink-0">SPK</div>
+            <div>
+              <div id="login-comp-name" class="font-bold text-base tracking-tight">PT Solusi Pangan Kita</div>
+              <div class="text-[11px] font-mono-code text-blue-400">NEXUSWMS &bull; SUPPLY CHAIN OS</div>
+            </div>
+          </div>
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-950 border border-blue-800 text-blue-300 text-[11px] font-mono-code">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span> GOOGLE SHEETS + GEMINI AI SOP
+          </div>
+          <h1 class="text-2xl lg:text-3xl font-extrabold leading-tight">Kendali Penuh Operasional Gudang &amp; Logistik.</h1>
+          <p class="text-xs text-slate-300 leading-relaxed">
+            Sistem manajemen gudang terintegrasi milik <strong>PT Solusi Pangan Kita</strong>. Mencakup Penerimaan Supplier, Picking List, Surat Jalan Multi-SKU, Geseran Antar Gudang, Stock Opname, Penyesuaian Stok, Mutasi Ledger &amp; AI Suggest.
+          </p>
+        </div>
+        <div class="pt-4 border-t border-slate-800 text-[11px] font-mono-code text-slate-400">
+          PT Solusi Pangan Kita &bull; Google Sheets DB &amp; GitHub API Ready
+        </div>
+      </div>
+
+      <div class="lg:col-span-7 p-8 lg:p-10 flex flex-col justify-center bg-white">
+        <div class="w-full space-y-6">
+          <div class="flex flex-wrap items-center gap-2">
+            <div>
+              <span class="text-[11px] font-mono-code font-bold text-blue-700 uppercase">Autentikasi Sistem</span>
+              <h2 class="text-2xl font-extrabold text-slate-900 mt-1">Masuk ke Portal WMS</h2>
+            </div>
+          </div>
+          <form onsubmit="handleLogin(event)" class="space-y-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1.5">Username atau ID Karyawan</label>
+              <input id="login-username" type="text" required autocomplete="off" placeholder="Masukkan username..." class="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm font-mono-code focus:ring-2 focus:ring-blue-700 outline-none" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1.5">Kata Sandi (Password)</label>
+              <div class="relative flex items-center">
+                <input id="login-password" type="password" required autocomplete="off" placeholder="Masukkan kata sandi..." class="w-full pl-4 pr-16 py-3 rounded-xl border border-slate-300 text-sm font-mono-code focus:ring-2 focus:ring-blue-700 outline-none" />
+                <button type="button" onclick="togglePwdVis('login-password',this)" class="absolute right-2.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer">Lihat</button>
+              </div>
+            </div>
+            <div id="login-error" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium"></div>
+            <button type="submit" class="w-full py-3 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-semibold text-sm shadow-lg cursor-pointer">
+              Masuk ke Dashboard WMS
+            </button>
+          </form>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <button type="button" onclick="openForgotPassword()" class="text-xs font-semibold text-blue-700 hover:text-blue-900 underline cursor-pointer">Lupa password?</button>
+            <button id="pwa-install-btn" type="button" onclick="installPwa()" class="hidden px-3 py-1.5 rounded-xl border border-blue-200 bg-blue-50 text-blue-800 text-xs font-semibold cursor-pointer">Download / Instal Aplikasi</button>
+          </div>
+          <section id="forgot-password-panel" aria-labelledby="fp-title" class="hidden mt-4 p-4 md:p-5 rounded-2xl border border-slate-200 bg-slate-50 shadow-sm space-y-4">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <span class="text-[10px] font-mono-code font-bold uppercase tracking-wider text-blue-700">Pemulihan Akun</span>
+                <h3 id="fp-title" class="text-base font-bold text-slate-900 mt-1">Atur Ulang Password</h3>
+                <p class="text-xs text-slate-600 mt-1">Verifikasi identitas melalui email yang terdaftar pada akun Anda.</p>
+              </div>
+              <button type="button" onclick="closeForgotPassword()" aria-label="Tutup pemulihan password" class="shrink-0 px-3 py-1.5 rounded-lg border bg-white text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer">Tutup</button>
+            </div>
+            <form id="fp-request-form" onsubmit="requestPasswordReset(event)" class="space-y-3">
+              <div>
+                <label for="fp-email" class="block text-xs font-semibold text-slate-700 mb-1">Email terdaftar</label>
+                <input id="fp-email" type="email" required autocomplete="email" placeholder="nama@perusahaan.com" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white focus:ring-2 focus:ring-blue-600 outline-none" />
+              </div>
+              <button id="fp-send-button" type="submit" class="w-full px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold cursor-pointer">Kirim Kode Verifikasi</button>
+            </form>
+            <div id="fp-reset-status" role="status" aria-live="polite" class="hidden p-3 rounded-xl text-xs"></div>
+            <form id="fp-verify-box" onsubmit="confirmPasswordReset(event)" class="hidden border-t border-slate-200 pt-4 space-y-3">
+              <div>
+                <h4 class="text-sm font-bold text-slate-900">Masukkan Kode Verifikasi</h4>
+                <p class="text-xs text-slate-600 mt-1">Masukkan kode yang dikirim ke alamat email Anda.</p>
+              </div>
+              <div>
+                <label for="fp-code" class="block text-xs font-semibold text-slate-700 mb-1">Kode 6 digit</label>
+                <input id="fp-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="000000" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white font-mono-code tracking-[0.3em] focus:ring-2 focus:ring-blue-600 outline-none" />
+              </div>
+              <div>
+                <label for="fp-new-password" class="block text-xs font-semibold text-slate-700 mb-1">Password baru</label>
+                <input id="fp-new-password" type="password" minlength="6" required autocomplete="new-password" placeholder="Minimal 6 karakter" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white focus:ring-2 focus:ring-blue-600 outline-none" />
+              </div>
+              <div>
+                <label for="fp-confirm-password" class="block text-xs font-semibold text-slate-700 mb-1">Ulangi password baru</label>
+                <input id="fp-confirm-password" type="password" minlength="6" required autocomplete="new-password" placeholder="Ketik ulang password baru" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white focus:ring-2 focus:ring-blue-600 outline-none" />
+              </div>
+              <button id="fp-confirm-button" type="submit" class="w-full px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold cursor-pointer">Verifikasi &amp; Ganti Password</button>
+            </form>
+          </section>
+          <div class="pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+            <span>&copy; PT Solusi Pangan Kita — Warehouse &amp; Logistics</span>
+            <span class="font-mono-code">v6.0 Enterprise</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN APPLICATION SHELL -->
+  <div id="app-shell" class="hidden min-h-screen w-full flex flex-col lg:flex-row">
+    <div id="mobile-backdrop" onclick="toggleSidebar(false)" class="fixed inset-0 bg-slate-950/60 z-30 hidden lg:hidden"></div>
+
+    <aside id="sidebar" class="fixed lg:sticky top-0 left-0 z-40 h-screen w-72 bg-slate-950 text-slate-100 flex flex-col border-r border-slate-800 transform -translate-x-full lg:translate-x-0 transition-transform duration-200 shrink-0">
+      <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-3 min-w-0">
+          <div id="sidebar-logo-box" class="w-10 h-10 rounded-xl bg-blue-700 flex items-center justify-center font-bold overflow-hidden shrink-0">SPK</div>
+          <div class="min-w-0">
+            <div id="sidebar-comp-name" class="font-bold text-sm text-white truncate">PT Solusi Pangan Kita</div>
+            <div class="text-[10px] font-mono-code text-blue-400">NEXUSWMS SUPPLY CHAIN</div>
+          </div>
+        </div>
+        <button onclick="toggleSidebar(false)" class="lg:hidden p-1.5 text-slate-400 hover:text-white cursor-pointer">X</button>
+      </div>
+
+      <div class="p-3.5 border-b border-slate-800/80 bg-slate-900/50">
+        <div onclick="switchMenu('account')" class="flex items-center gap-3 cursor-pointer hover:bg-slate-800/60 p-1.5 rounded-xl">
+          <div id="sidebar-user-avatar" class="w-10 h-10 rounded-xl bg-blue-700 flex items-center justify-center font-bold text-xs text-white shrink-0 overflow-hidden">SA</div>
+          <div class="min-w-0 flex-1">
+            <div id="sidebar-user-name" class="text-xs font-semibold text-white truncate">Super Admin</div>
+            <div id="sidebar-user-title" class="text-[11px] text-slate-400 truncate">System Owner</div>
+            <div class="flex items-center gap-1.5 mt-1">
+              <span id="sidebar-user-role" class="text-[10px] font-mono-code px-1.5 py-0.5 rounded bg-blue-950 text-blue-300 border border-blue-800">SUPER_ADMIN</span>
+              <span id="sidebar-user-id" class="text-[10px] font-mono-code text-slate-400">SA-00</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <nav id="sidebar-nav" class="flex-1 overflow-y-auto p-2.5 space-y-0.5"></nav>
+
+      <div class="p-3 border-t border-slate-800 bg-slate-900/80 space-y-2">
+        <div>
+          <button onclick="logoutUser()" class="w-full py-2 px-2.5 rounded-xl bg-rose-950/70 hover:bg-rose-900 text-rose-200 border border-rose-800/60 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer">
+            <span id="sb-logout-ico"></span><span>Keluar</span>
+          </button>
+        </div>
+        <div class="flex items-center justify-between text-[11px] text-slate-400 pt-1">
+          <span class="truncate max-w-[160px]" id="sidebar-footer-comp">PT Solusi Pangan Kita</span>
+          <span class="font-mono-code text-emerald-400">Sheets DB</span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="flex-1 flex flex-col min-w-0 w-full">
+      <header class="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 lg:px-6 py-3 flex items-center justify-between gap-3 w-full">
+        <div class="flex items-center gap-3 min-w-0">
+          <button onclick="toggleSidebar(true)" class="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-700 font-bold cursor-pointer">MENU</button>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 text-xs text-slate-500">
+              <span class="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>
+              <span id="header-comp-label" class="font-semibold text-slate-700">PT Solusi Pangan Kita</span>
+              <span>&bull;</span>
+              <span id="header-wh-scope">Semua Area Gudang</span>
+            </div>
+            <div class="flex items-center gap-2 min-w-0">
+              <h1 id="header-title" class="text-base lg:text-lg font-bold text-slate-900 truncate">Dashboard &amp; Peta Gudang</h1>
+              <span id="header-digital-clock" class="shrink-0 px-2 py-1 rounded-lg bg-slate-100 text-[10px] font-mono-code font-bold text-slate-600 tabular-nums">--:--:--</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="toggleUiLanguage()" id="language-toggle" title="Switch language / Ganti bahasa" class="px-2.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer" aria-label="Ganti bahasa">
+            <span id="language-toggle-icon"></span>
+          </button>
+          <button type="button" onclick="toggleUiTheme()" id="theme-toggle" title="Mode gelap" class="p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer" aria-label="Mode gelap">
+            <span id="theme-toggle-icon"></span>
+          </button>
+          <button type="button" onclick="openTeamChat()" id="team-chat-btn" title="Percakapan tim" class="relative p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer" aria-label="Percakapan tim">
+            <span id="team-chat-icon"></span>
+            <span id="chat-badge" class="hidden absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-blue-600 text-white text-[10px] font-mono-code font-bold flex items-center justify-center">0</span>
+          </button>
+          <button type="button" onclick="pullFromSpreadsheetBackground(true)" title="Refresh data" class="p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer" aria-label="Refresh data">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 11a8.1 8.1 0 00-15.5-2M4 4v5h5m-5 4a8.1 8.1 0 0015.5 2M20 20v-5h-5"/></svg>
+          </button>
+          <div id="sync-status-pill" onclick="pullFromSpreadsheetBackground(false)" title="Klik untuk tarik data terbaru dari Google Spreadsheet" class="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[11px] font-mono-code text-slate-700 cursor-pointer">
+            <span id="sync-dot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            <span id="sync-label">DB Ready</span>
+          </div>
+
+          <button onclick="switchMenu('account')" class="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer">
+            <span id="topbar-user-label">Super Admin</span>
+          </button>
+
+          <button id="topbar-notif-btn" onclick="toggleNotifDropdown()" title="Notifikasi" aria-label="Buka halaman notifikasi" class="relative p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center cursor-pointer">
+            <span id="topbar-bell-ico"></span>
+            <span id="notif-badge" class="hidden absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-mono-code font-bold flex items-center justify-center">0</span>
+          </button>
+
+          <button id="topbar-logout-btn" onclick="logoutUser()" title="Keluar / Logout" class="p-2.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 flex items-center justify-center cursor-pointer">
+            <span id="topbar-logout-ico"></span>
+          </button>
+        </div>
+      </header>
+
+      <main class="flex-1 p-4 lg:p-6 space-y-5 w-full">
+        <div id="ai-advisor-slot" class="w-full"></div>
+        <div id="module-content" class="space-y-5 w-full"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Full-page form and confirmation view -->
+  <div id="crud-modal" class="hidden fixed inset-0 z-[70] overflow-y-auto bg-slate-100">
+    <div class="min-h-screen flex flex-col">
+      <header class="sticky top-0 z-10 bg-slate-900 text-white shadow-md">
+        <div class="max-w-6xl mx-auto w-full px-4 md:px-8 py-4 flex items-center justify-between gap-4">
+          <div class="min-w-0">
+            <span id="crud-modal-badge" class="text-[10px] font-mono-code uppercase tracking-wider text-blue-300">FORM DATA</span>
+            <h1 id="crud-modal-title" class="text-base md:text-lg font-bold truncate">Form</h1>
+          </div>
+          <button onclick="closeCrudModal()" class="shrink-0 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold cursor-pointer">&larr; Kembali</button>
+        </div>
+      </header>
+      <main id="crud-modal-body" class="w-full max-w-6xl mx-auto p-4 md:p-8 space-y-4 flex-1"></main>
+    </div>
+  </div>
+
+  <section id="notification-panel" class="hidden fixed top-[72px] right-4 z-[60] w-[360px] max-w-[calc(100vw-24px)] rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden" aria-label="Notifikasi">
+    <header class="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-3">
+      <div>
+        <div class="text-[10px] font-mono-code uppercase tracking-wider text-blue-300">Notifikasi</div>
+        <div id="notif-role-subtitle" class="text-xs font-bold mt-0.5">Role Aktif</div>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button type="button" onclick="markAllNotifRead()" class="px-2.5 py-1.5 rounded-lg border border-slate-600 text-[10px] text-blue-200 hover:bg-slate-800 cursor-pointer">Baca semua</button>
+        <button type="button" onclick="closeNotifPanel()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-sm cursor-pointer" aria-label="Tutup notifikasi">&times;</button>
+      </div>
+    </header>
+    <div id="notif-list" class="max-h-[420px] overflow-y-auto divide-y divide-slate-100"></div>
+  </section>
+
+  <section id="team-chat-panel" class="hidden fixed bottom-4 right-4 z-[55] w-[360px] max-w-[calc(100vw-24px)] rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden" aria-label="Percakapan tim">
+    <header class="px-3.5 py-3 bg-slate-900 text-white flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <div class="text-[10px] font-mono-code uppercase tracking-wider text-blue-300">Team Chat</div>
+        <div id="team-chat-title" class="text-sm font-bold truncate">Percakapan Internal Tim</div>
+      </div>
+      <button type="button" onclick="closeTeamChat()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-sm cursor-pointer" aria-label="Tutup percakapan">&times;</button>
+    </header>
+    <div id="team-chat-body" class="p-3 space-y-2.5"></div>
+  </section>
+
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 space-y-2 max-w-sm w-full pointer-events-none"></div>
+
+  <!-- SCRIPT 1: CORE STATE, ICONS, AI ADVISOR, DB SYNC & NAVIGATION -->
+  <script src="scripts/app-core.js"></script>
+
+  <!-- SCRIPT 2: DASHBOARD, SUPPLIER INBOUND, INLINE EXPANDABLE INVENTORY, LOCATIONS, RACKS, OCCUPANCY, DOCK, WH TRANSFER -->
+  <script src="scripts/app-operations.js"></script>
+
+  <!-- SCRIPT 3: PICKING LIST, FULL-PAGE SURAT JALAN, DELIVERY TRACKING, STOCK ADJ, STOCK OPNAME, MUTATION, CYCLE COUNT, REPORTS, EMPLOYEES, ASSETS, VENDOR EVALUATION, CONFIG, SOP, ACCOUNT, LOGS, FULL MASTER DB -->
+  <script src="scripts/app-workflows.js"></script>
+</body>
+</html>
