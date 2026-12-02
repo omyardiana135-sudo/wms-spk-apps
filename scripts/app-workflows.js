@@ -3229,7 +3229,8 @@
       e.preventDefault();
       var u = getUser(), previousName = u.name, previousUsername = u.username;
       u.name = $('sf-n').value;
-      u.username = $('sf-u').value.toLowerCase();
+      u.username = $('sf-u').value.trim().toLowerCase();
+      if (!u.username) { u.name = previousName; u.username = previousUsername; showToast('Username Kosong', 'Isi username terlebih dahulu.', 'error'); return; }
       if (!saveState(false, true)) { u.name = previousName; u.username = previousUsername; return; }
       showToast('Sukses', 'Profil disimpan di perangkat.', 'success');
       renderApp();
@@ -3312,13 +3313,23 @@
     function saveUserModal(e, id) {
       e.preventDefault();
       var access = Array.prototype.map.call(document.querySelectorAll('#crud-modal-body input[name="um-access"]:checked'), function(b) { return b.value; });
-      var d = { empCode: $('um-c').value.toUpperCase(), name: $('um-n').value, title: $('um-r').value, username: $('um-u').value.toLowerCase(), password: $('um-p').value, email: ($('um-email').value || '').trim().toLowerCase(), role: $('um-r').value, assignedWarehouse: $('um-w').value === 'ALL' ? 'WH-ALL' : $('um-w').value, status: 'ACTIVE', avatarUrl: '', accessMenuIds: access, menuAccessVersion: MENU_ACCESS_VERSION };
+      var d = { empCode: $('um-c').value.trim().toUpperCase(), name: $('um-n').value, title: $('um-r').value, username: $('um-u').value.trim().toLowerCase(), password: $('um-p').value, email: ($('um-email').value || '').trim().toLowerCase(), role: $('um-r').value, assignedWarehouse: $('um-w').value === 'ALL' ? 'WH-ALL' : $('um-w').value, status: 'ACTIVE', avatarUrl: '', accessMenuIds: access, menuAccessVersion: MENU_ACCESS_VERSION };
+      if (!d.username || !d.empCode) { showToast('Data Akun Belum Lengkap', 'Isi username dan ID karyawan.', 'error'); return; }
+      var previousUsers = state.users.slice(), previousLogs = state.systemLogs.slice();
+      var previousPending = state.pendingCloudSync, previousSavedAt = state.lastSavedAt;
       if (id) { var i = state.users.findIndex(function(x) { return x.id === id; }); if (i !== -1) state.users[i] = Object.assign({}, state.users[i], d); }
       else state.users.push(Object.assign({ id: 'USR-' + Math.floor(1000 + Math.random() * 8999) }, d));
       addLog('User', id ? 'UPDATE_USER' : 'CREATE_USER', d.username);
+      if (!saveState(false, true)) {
+        state.users = previousUsers;
+        state.systemLogs = previousLogs;
+        state.pendingCloudSync = previousPending;
+        state.lastSavedAt = previousSavedAt;
+        return;
+      }
       closeCrudModal();
-      saveState(false, true);
       renderApp();
+      showToast('Akun Disimpan di Perangkat', 'Untuk login dari perangkat lain, aktifkan sinkronisasi dan tunggu status Sheets Synced.', 'warning');
     }
     function delUser(id) { if (id !== 'USR-SA-00') { state.users = state.users.filter(function(x) { return x.id !== id; }); saveState(false, true); renderApp(); } }
 

@@ -893,11 +893,13 @@
             updateSyncPill('Sheets Synced', 'bg-emerald-500');
           } else {
             updateSyncPill('Sync Warning', 'bg-amber-500');
+            console.error('Gagal menyinkronkan data ke Spreadsheet:', r && r.error ? r.error : 'Respons tidak valid.');
           }
         })
-        .catch(function() {
+        .catch(function(error) {
           isCloudSyncing = false;
           updateSyncPill('Offline Cache', 'bg-rose-500');
+          console.error('Gagal menyinkronkan data ke Spreadsheet:', error);
         });
     }
 
@@ -984,24 +986,24 @@
       }
       var pullRevision = localStateRevision;
       updateSyncPill('Sinkronisasi...', 'bg-blue-600 animate-pulse');
-      callBackendApi('getAllState')
+      return callBackendApi('getAllState')
         .then(function(res) {
           if (pullRevision !== localStateRevision || isCloudSyncing) {
             if (state.pendingCloudSync && state.apiConfig && state.apiConfig.autoSync && !isCloudSyncing) syncPendingStateToSpreadsheet();
-            return;
+            return false;
           }
           if (res && res.ok && res.data) {
             if (hasUnsavedFormDraft()) {
               updateSyncPill('Draft Aktif', 'bg-amber-400');
               if (!silent) showToast('Form Belum Disimpan', 'Simpan atau batalkan perubahan form sebelum menarik data terbaru.', 'warning');
-              return;
+              return false;
             }
             var d = res.data;
             var localHasData = (state.racks && state.racks.length > 0) || (state.inventory && state.inventory.length > 0) || (state.skuMaster && state.skuMaster.length > 0);
             var cloudHasData = (d.racks && d.racks.length > 0) || (d.inventory && d.inventory.length > 0) || (d.skuMaster && d.skuMaster.length > 0) || (d.warehouseCategories && d.warehouseCategories.length > 0);
             if (silent && localHasData && !cloudHasData) {
               saveState(false, true);
-              return;
+              return false;
             }
             if (Array.isArray(d.users) && d.users.length) {
               state.users = d.users;
@@ -1038,13 +1040,17 @@
             }
             renderApp();
             if (!silent) showToast('Tarik Data DB Berhasil', 'Data terbaru dari Google Spreadsheet dimuat.', 'success');
+            return true;
           } else {
             updateSyncPill('Local Cache', 'bg-amber-500');
+            if (!silent) showToast('Tarik Data Gagal', (res && res.error) || 'Data Spreadsheet tidak dapat dimuat.', 'error');
+            return false;
           }
         })
         .catch(function(error) {
           updateSyncPill('Local Cache', 'bg-amber-500');
           if (!silent) showToast('Tarik Data Gagal', error.message || 'Data Spreadsheet tidak dapat dimuat.', 'error');
+          return false;
         });
     }
 
@@ -1357,19 +1363,49 @@
       e.preventDefault();
       var idn = $('login-username').value.trim().toLowerCase();
       var pwd = $('login-password').value;
-      var u = state.users.find(function(x) {
-        return (x.username.toLowerCase() === idn || x.empCode.toLowerCase() === idn) && x.password === pwd;
-      });
       var err = $('login-error');
-      if (!u) { err.textContent = 'Username / ID karyawan atau kata sandi salah.'; err.classList.remove('hidden'); return; }
-      if (u.status !== 'ACTIVE') { err.textContent = 'Akun nonaktif.'; err.classList.remove('hidden'); return; }
-      err.classList.add('hidden');
-      state.isAuthenticated = true;
-      state.currentUserId = u.id;
-      state.activeMenu = 'dashboard';
-      addLog('Auth', 'LOGIN', 'User ' + u.name + ' (' + u.role + ') login.');
-      saveState(false, true);
-      renderApp();
+      function findUser() {
+        return state.users.find(function(x) {
+          if (!x || x.password === null || x.password === undefined) return false;
+          var username = String(x.username === null || x.username === undefined ? '' : x.username).trim().toLowerCase();
+          var empCode = String(x.empCode === null || x.empCode === undefined ? '' : x.empCode).trim().toLowerCase();
+          return idn && (username === idn || empCode === idn) && String(x.password) === pwd;
+        });
+      }
+      function finishLogin(u) {
+        if (!u) { err.textContent = 'Username / ID karyawan atau kata sandi salah.'; err.classList.remove('hidden'); return; }
+        if (u.status !== 'ACTIVE') { err.textContent = 'Akun nonaktif.'; err.classList.remove('hidden'); return; }
+        err.classList.add('hidden');
+        state.isAuthenticated = true;
+        state.currentUserId = u.id;
+        state.activeMenu = 'dashboard';
+        addLog('Auth', 'LOGIN', 'User ' + u.name + ' (' + u.role + ') login.');
+        saveState(false, true);
+        renderApp();
+      }
+      var u = findUser();
+      if (u || !isGasEnv()) { finishLogin(u); return; }
+      if (state.pendingCloudSync || isCloudSyncing) {
+        err.textContent = 'Sinkronisasi data belum selesai. Periksa koneksi dan coba lagi.';
+        err.classList.remove('hidden');
+        return;
+      }
+      var button = e.target.querySelector('button[type="submit"]');
+      if (button) button.disabled = true;
+      err.textContent = 'Memuat data akun terbaru...';
+      err.classList.remove('hidden');
+      return pullFromSpreadsheetBackground(false).then(function(loaded) {
+        if (button) button.disabled = false;
+        if ($('login-username').value.trim().toLowerCase() !== idn || $('login-password').value !== pwd) {
+          err.textContent = 'Data masuk berubah. Silakan tekan tombol masuk lagi.';
+          return;
+        }
+        if (!loaded) {
+          err.textContent = 'Data akun belum dapat disinkronkan. Periksa koneksi dan coba lagi.';
+          return;
+        }
+        finishLogin(findUser());
+      });
     }
 
     function logoutUser() {

@@ -554,6 +554,10 @@ function readSheetAsObjects_(ss, sheetName) {
     actualHeaders.forEach(function(h, idx) {
       if (!h) return;
       let val = row[idx];
+      if (sheetName === 'Users' && ['empCode', 'username', 'password'].indexOf(h) !== -1) {
+        obj[h] = val === undefined || val === null ? '' : String(val);
+        return;
+      }
       if (val instanceof Date) {
         const isTs = h === 'timestamp' || h === 'createdAt' || h === 'reviewedAt' || h === 'receivedAt' || h === 'resolvedAt';
         val = Utilities.formatDate(val, tz, isTs ? 'yyyy-MM-dd HH:mm' : 'yyyy-MM-dd');
@@ -599,11 +603,17 @@ function overwriteSheetRows_(ss, sheetName, objectsArray) {
     let v = obj[h];
     if (v === undefined && existing && existingHeaderIndexes[h] !== undefined) v = existing[existingHeaderIndexes[h]];
     if (v === undefined || v === null) return '';
+    if (sheetName === 'Users' && ['empCode', 'username', 'password'].indexOf(h) !== -1) return String(v);
     if (typeof v === 'object') return JSON.stringify(v);
     const s = String(v);
     return s.length > 48000 ? s.slice(0, 48000) : v;
     });
   });
+  if (sheetName === 'Users') {
+    ['empCode', 'username', 'password'].forEach((header) => {
+      sheet.getRange(2, headers.indexOf(header) + 1, matrix.length, 1).setNumberFormat('@');
+    });
+  }
   sheet.getRange(2, 1, matrix.length, headers.length).setValues(matrix);
 }
 
