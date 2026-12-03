@@ -1701,15 +1701,16 @@
         });
     }
 
-    function callTeamChatMutation(action, payload) {
+    function callBackendApiWithBusyRetry(action, payload, maxRetries, onRetry, sessionError) {
       var userId = state.currentUserId;
       var retries = 0;
       function attempt() {
         return callBackendApi(action, payload).then(function(result) {
-          if (result && !result.ok && result.error === 'Database sedang digunakan. Silakan coba lagi.' && retries < 2) {
+          if (result && !result.ok && result.error === 'Database sedang digunakan. Silakan coba lagi.' && retries < maxRetries) {
             retries++;
+            if (onRetry) onRetry(retries, maxRetries);
             return new Promise(function(resolve) { setTimeout(resolve, 1000 * retries); }).then(function() {
-              if (!state.isAuthenticated || state.currentUserId !== userId) throw new Error('Sesi chat telah berakhir.');
+              if (!state.isAuthenticated || state.currentUserId !== userId) throw new Error(sessionError);
               return attempt();
             });
           }
@@ -1717,6 +1718,10 @@
         });
       }
       return attempt();
+    }
+
+    function callTeamChatMutation(action, payload) {
+      return callBackendApiWithBusyRetry(action, payload, 2, null, 'Sesi chat telah berakhir.');
     }
 
     function setupTeamChatSync() {

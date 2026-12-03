@@ -477,6 +477,7 @@ test('pallet labels are saved before printing and encode each pallet number in o
 function fakePalletBackend() {
   const rows = [['batchJson']];
   let held = false;
+  const lockWaits = [];
   const sheet = {
     getLastRow() { return rows.length; },
     getRange(row, col, height = 1, width = 1) {
@@ -489,15 +490,33 @@ function fakePalletBackend() {
   };
   const c = vm.createContext({
     LockService: { getScriptLock() { return {
-      tryLock() { if (held) return false; held = true; return true; },
+      tryLock(wait) { lockWaits.push(wait); if (held) return false; held = true; return true; },
       releaseLock() { held = false; }
     }; } },
     SpreadsheetApp: { openById() { return { getSheetByName() { return sheet; } }; }, flush() {} }
   });
   vm.runInContext(backend, c);
   c.getSpreadsheetId_ = () => 'test';
-  return { c, rows };
+  return { c, rows, lockWaits, holdLock() { held = true; }, releaseLock() { held = false; } };
 }
+
+test('label history remains readable during an unrelated database lock but writes stay locked', () => {
+  const server = fakePalletBackend();
+  const batch = { id: 'PLB-1', seriesId: 'PLB-1', start: 'PAL-001', count: 1, data: {}, request: {} };
+  server.rows.push([JSON.stringify(batch)]);
+  server.holdLock();
+  const result = server.c.executeAction_('getPalletLabelBatches', {});
+  assert.equal(result.ok, true);
+  assert.equal(result.batches[0].start, 'PAL-001');
+  assert.equal(server.lockWaits.length, 0);
+  const save = server.c.executeAction_('savePalletLabelBatch', {});
+  assert.equal(save.ok, false);
+  assert.match(save.error, /Database sedang digunakan/);
+  assert.deepEqual(server.lockWaits, [5000]);
+  server.rows[0][0] = 'wrong-header';
+  assert.match(server.c.executeAction_('getPalletLabelBatches', {}).error, /Struktur sheet/);
+  server.releaseLock();
+});
 
 test('label batches reject duplicate pallet numbers and extension retries are idempotent', () => {
   const { c, rows } = fakePalletBackend();
@@ -552,6 +571,49 @@ test('lost save response retries the same request without reserving more numbers
   assert.equal(confirmations, 1);
   assert.equal(ids[0], ids[1]);
   assert.equal(server.rows.length, 2);
+});
+
+test('busy label save retries with the same ID and waits for confirmation', async () => {
+  const { c, nodes } = app();
+  vm.runInContext(operations, c);
+  c.state.currentUserId = 'a';
+  c.state.isAuthenticated = true;
+  nodes['pallet-label-save-status'] = { textContent: '' };
+  c.showToast = () => {};
+  c.setTimeout = callback => callback();
+  const ids = [], status = [];
+  c.callBackendApi = (action, payload) => {
+    if (action === 'getPalletLabelBatches') return Promise.resolve({ ok: true, batches: [] });
+    ids.push(payload.id);
+    status.push(nodes['pallet-label-save-status'].textContent);
+    if (ids.length < 3) return Promise.resolve({ ok: false, error: 'Database sedang digunakan. Silakan coba lagi.' });
+    return Promise.resolve({ ok: true, batch: { start: 'PAL-001', count: 1, data: {} } });
+  };
+  let saved = 0;
+  await c.savePalletLabelRequest({ start: 'PAL-001', count: 1, data: {} }, () => { saved++; });
+  assert.equal(saved, 1);
+  assert.equal(ids.length, 3);
+  assert.ok(ids.every(id => id === ids[0]));
+  assert.match(status[1], /mencoba lagi/);
+  assert.equal(nodes['pallet-label-save-status'].textContent, 'Label tersimpan.');
+});
+
+test('busy label save reports exhaustion without claiming success', async () => {
+  const { c, nodes } = app();
+  vm.runInContext(operations, c);
+  c.state.currentUserId = 'a';
+  c.state.isAuthenticated = true;
+  nodes['pallet-label-save-status'] = { textContent: '' };
+  c.setTimeout = callback => callback();
+  let calls = 0, saved = 0, toast = '';
+  c.showToast = (title, message) => { toast = title + ' ' + message; };
+  c.callBackendApi = () => { calls++; return Promise.resolve({ ok: false, error: 'Database sedang digunakan. Silakan coba lagi.' }); };
+  await c.savePalletLabelRequest({ start: 'PAL-001', count: 1, data: {} }, () => { saved++; });
+  assert.equal(calls, 6);
+  assert.equal(saved, 0);
+  assert.match(toast, /Database sedang digunakan/);
+  assert.match(nodes['pallet-label-save-status'].textContent, /belum dipastikan/);
+  assert.equal(c.palletLabelSaving, false);
 });
 
 test('reprints can select one number and extensions save before printing', async () => {

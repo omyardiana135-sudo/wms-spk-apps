@@ -1801,6 +1801,7 @@
           '<label class="font-semibold sm:col-span-2">Keterangan<input id="pl-notes" maxlength="150" class="mt-1 w-full rounded-xl border px-3 py-2 font-normal" /></label>' +
           '<div class="sm:col-span-2 lg:col-span-3 flex gap-2"><button type="submit" class="rounded-xl bg-blue-700 px-5 py-2.5 font-semibold text-white cursor-pointer">Simpan &amp; Cetak</button>' +
           '<button type="button" onclick="savePalletLabelForm(false)" class="rounded-xl border px-5 py-2.5 font-semibold cursor-pointer">Simpan</button></div>' +
+          '<div id="pallet-label-save-status" role="status" aria-live="polite" class="sm:col-span-2 lg:col-span-3 text-slate-600"></div>' +
         '</form>' +
         '<div class="border-t pt-4"><div class="flex justify-between gap-2"><h3 class="font-bold text-sm">Riwayat Label</h3>' +
         '<button type="button" onclick="loadPalletLabelBatches()" class="rounded-lg border px-3 py-1.5 font-semibold cursor-pointer">Muat ulang</button></div>' +
@@ -1813,7 +1814,11 @@
       var userId = state.currentUserId;
       if (!state.isAuthenticated || !userId) return Promise.resolve();
       var sequence = ++palletLabelLoadSequence;
-      return callBackendApi('getPalletLabelBatches', {}).then(function(result) {
+      return callBackendApiWithBusyRetry('getPalletLabelBatches', {}, 5, function() {
+        if (sequence !== palletLabelLoadSequence) return;
+        var target = $('pallet-label-history');
+        if (target) target.textContent = 'Database sedang sibuk, mencoba memuat riwayat kembali...';
+      }, 'Sesi telah berakhir.').then(function(result) {
         if (!state.isAuthenticated || state.currentUserId !== userId || sequence !== palletLabelLoadSequence) return;
         if (!result || !result.ok || !Array.isArray(result.batches)) throw new Error(result && result.error || 'Respons riwayat tidak valid.');
         palletLabelBatches = result.batches;
@@ -1847,7 +1852,10 @@
     }
 
     function savePalletLabelRequest(payload, onSaved) {
-      if (palletLabelSaving) return Promise.resolve();
+      if (palletLabelSaving) {
+        showToast('Sedang Menyimpan', 'Tunggu sampai penyimpanan label selesai.', 'warning');
+        return Promise.resolve();
+      }
       var userId = state.currentUserId;
       if (!state.isAuthenticated || !userId) {
         showToast('Sesi Berakhir', 'Login kembali sebelum menyimpan label.', 'error');
@@ -1866,7 +1874,13 @@
         return Promise.resolve();
       }
       palletLabelSaving = true;
-      return callBackendApi('savePalletLabelBatch', Object.assign({ id: pending[key] }, payload)).then(function(result) {
+      var status = $('pallet-label-save-status');
+      if (status) status.textContent = 'Menyimpan label...';
+      return callBackendApiWithBusyRetry('savePalletLabelBatch', Object.assign({ id: pending[key] }, payload), 5, function(attempt, maxRetries) {
+        if (!state.isAuthenticated || state.currentUserId !== userId) return;
+        var currentStatus = $('pallet-label-save-status');
+        if (currentStatus) currentStatus.textContent = 'Database sedang sibuk, mencoba lagi (' + attempt + '/' + maxRetries + ')...';
+      }, 'Sesi telah berakhir.').then(function(result) {
         if (!result || !result.ok || !result.batch) throw new Error(result && result.error || 'Backend tidak mengonfirmasi penyimpanan.');
         try {
           var current = JSON.parse(sessionStorage.getItem(PALLET_LABEL_PENDING_KEY) || '{}');
@@ -1877,11 +1891,15 @@
           showToast('Antrean Label', 'Label tersimpan, tetapi antrean lokal tidak dapat dibersihkan.', 'warning');
         }
         if (!state.isAuthenticated || state.currentUserId !== userId) return;
+        var currentStatus = $('pallet-label-save-status');
+        if (currentStatus) currentStatus.textContent = 'Label tersimpan.';
         showToast('Label Tersimpan', 'Label tersimpan untuk cetak ulang; stok tidak berubah.', 'success');
         onSaved(result.batch);
         return loadPalletLabelBatches();
       }).catch(function(error) {
         if (!state.isAuthenticated || state.currentUserId !== userId) return;
+        var currentStatus = $('pallet-label-save-status');
+        if (currentStatus) currentStatus.textContent = 'Penyimpanan belum dipastikan. Periksa riwayat atau ulangi dengan data yang sama.';
         showToast('Penyimpanan Belum Dipastikan', (error.message || 'Periksa koneksi.') + ' Muat ulang riwayat atau ulangi dengan data yang sama.', 'error');
       }).then(function() { palletLabelSaving = false; });
     }

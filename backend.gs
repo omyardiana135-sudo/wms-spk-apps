@@ -160,9 +160,13 @@ function executeAction_(action, payload) {
       const sheet = SpreadsheetApp.openById(getSpreadsheetId_()).getSheetByName('TeamMessages');
       if (sheet) return { ok: true, messages: listTeamMessages_(payload.limit, sheet) };
     }
+    if (action === 'getPalletLabelBatches') {
+      const sheet = SpreadsheetApp.openById(getSpreadsheetId_()).getSheetByName('PalletLabelBatches');
+      if (sheet && sheet.getLastRow() > 0) return { ok: true, batches: readPalletLabelBatches_(sheet) };
+    }
     if (action === 'generateSop') return generateSopViaGeminiServer_(payload);
     lock = LockService.getScriptLock();
-    if (!lock.tryLock(30000)) {
+    if (!lock.tryLock(action === 'savePalletLabelBatch' || action === 'getPalletLabelBatches' ? 5000 : 30000)) {
       return { ok: false, error: 'Database sedang digunakan. Silakan coba lagi.' };
     }
     locked = true;
@@ -266,9 +270,12 @@ function palletLabelSheet_() {
   return sheet;
 }
 
-function readPalletLabelBatches_() {
-  const sheet = palletLabelSheet_();
+function readPalletLabelBatches_(existingSheet) {
+  const sheet = existingSheet || palletLabelSheet_();
   const last = sheet.getLastRow();
+  if (last > 0 && String(sheet.getRange(1, 1).getValue()) !== 'batchJson') {
+    throw new Error('Struktur sheet riwayat label tidak valid.');
+  }
   if (last < 2) return [];
   return sheet.getRange(2, 1, last - 1, 1).getValues().map(function(row) {
     const batch = JSON.parse(String(row[0]));
