@@ -175,6 +175,52 @@ test('editor bridge accepts only its own frame and authorized layout operations'
   assert.equal(calls.length, 1);
 });
 
+test('expanded layout toggles without replacing the editor or clearing its draft', () => {
+  const source = fs.readFileSync(path.join(__dirname, 'app-operations.js'), 'utf8');
+  const toggle = source.match(/function toggleWarehouseLayoutExpanded\(\) \{[\s\S]*?\n    \}/)[0];
+  const classes = new Set();
+  const container = { classList: { toggle(name) {
+    if (classes.has(name)) { classes.delete(name); return false; }
+    classes.add(name); return true;
+  } } };
+  const frame = { dataset: { dirty: 'true' } };
+  const button = { textContent: '', setAttribute(name, value) { this[name] = value; } };
+  const nodes = { 'warehouse-layout-container': container, 'warehouse-layout-expand': button,
+    'warehouse-layout-frame': frame };
+  const context = vm.createContext({ $: id => nodes[id] });
+  vm.runInContext(toggle, context);
+  context.toggleWarehouseLayoutExpanded();
+  assert.equal(classes.has('expanded'), true);
+  assert.equal(button['aria-pressed'], 'true');
+  assert.equal(button.textContent, 'Tutup Layar Luas');
+  context.toggleWarehouseLayoutExpanded();
+  assert.equal(classes.has('expanded'), false);
+  assert.equal(button['aria-pressed'], 'false');
+  assert.equal(nodes['warehouse-layout-frame'], frame);
+  assert.equal(frame.dataset.dirty, 'true');
+});
+
+test('resizing the layout canvas keeps the same center and zoom', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'warehouse-layout.html'), 'utf8');
+  const resize = html.match(/function resizeWarehouseCanvas\(\) \{[\s\S]*?\n        \}/)[0];
+  const wrapper = { clientWidth: 1200, clientHeight: 800 };
+  const canvas = {
+    width: 800, height: 600, viewportTransform: [2, 0, 0, 2, -100, -50],
+    setDimensions(size) { this.width = size.width; this.height = size.height; },
+    setViewportTransform(transform) { this.viewportTransform = transform; },
+    requestRenderAll() {}
+  };
+  const context = vm.createContext({ canvas, document: { getElementById: () => wrapper } });
+  vm.runInContext(resize, context);
+  context.resizeWarehouseCanvas();
+  assert.equal(canvas.width, 1200);
+  assert.equal(canvas.height, 800);
+  assert.deepEqual(Array.from(canvas.viewportTransform), [2, 0, 0, 2, 100, 50]);
+  wrapper.clientWidth = 0;
+  context.resizeWarehouseCanvas();
+  assert.equal(canvas.width, 1200);
+});
+
 test('paint line totals include scaled horizontal and vertical lines without rounding each item', () => {
   const html = fs.readFileSync(path.join(__dirname, 'warehouse-layout.html'), 'utf8');
   const functionText = html.match(/function rekapPanjangGarisCat\(objects\) \{[\s\S]*?\n        \}/)[0];

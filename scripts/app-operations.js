@@ -104,6 +104,15 @@
     }
 
     var warehouseLayoutBridgeInstalled = false;
+    function toggleWarehouseLayoutExpanded() {
+      var container = $('warehouse-layout-container');
+      var button = $('warehouse-layout-expand');
+      if (!container || !button) return;
+      var expanded = container.classList.toggle('expanded');
+      button.textContent = expanded ? 'Tutup Layar Luas' : 'Layar Luas';
+      button.setAttribute('aria-pressed', String(expanded));
+    }
+
     function renderWarehouseLayout(c) {
       if (!warehouseLayoutBridgeInstalled) {
         window.addEventListener('message', handleWarehouseLayoutMessage);
@@ -120,17 +129,30 @@
       var html = JSON.parse(source.textContent);
       if (typeof html !== 'string') throw new Error('Sumber editor layout tidak valid.');
       c.innerHTML = '';
+      var container = document.createElement('div');
+      container.id = 'warehouse-layout-container';
+      container.className = 'warehouse-layout-container';
+      var toolbar = document.createElement('div');
+      toolbar.className = 'warehouse-layout-toolbar';
+      var button = document.createElement('button');
+      button.id = 'warehouse-layout-expand';
+      button.type = 'button';
+      button.className = 'px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-semibold';
+      button.textContent = 'Layar Luas';
+      button.setAttribute('aria-pressed', 'false');
+      button.addEventListener('click', toggleWarehouseLayoutExpanded);
+      toolbar.appendChild(button);
       var frame = document.createElement('iframe');
       frame.id = 'warehouse-layout-frame';
       frame.dataset.owner = String(state.currentUserId);
       frame.dataset.dirty = 'false';
       frame.title = 'Editor layout gudang 2D dan 3D';
       frame.className = 'w-full border rounded-xl bg-white';
-      frame.style.height = 'calc(100vh - 8rem)';
-      frame.style.minHeight = '650px';
       frame.setAttribute('sandbox', 'allow-scripts allow-downloads allow-modals');
       frame.srcdoc = html;
-      c.appendChild(frame);
+      container.appendChild(toolbar);
+      container.appendChild(frame);
+      c.appendChild(container);
     }
 
     var returnReceiptHistory = [];

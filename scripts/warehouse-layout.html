@@ -1816,6 +1816,7 @@
         }
 
         document.addEventListener("DOMContentLoaded", () => {
+            new ResizeObserver(resizeWarehouseCanvas).observe(document.getElementById('canvasWrapper'));
             if (window.warehouseLayoutCallApi) {
                 document.getElementById('prototypeWarning').textContent =
                     'LAYOUT BERSAMA: model 3D dan indikator K3 hanya ilustrasi, bukan audit keselamatan.';
@@ -2023,6 +2024,20 @@
         // ==========================================
         // 2. ENGINE KANVAS (GRID, RULER, PAN, ZOOM, MEASURE)
         // ==========================================
+        function resizeWarehouseCanvas() {
+            if (!canvas) return;
+            const wrapper = document.getElementById('canvasWrapper');
+            const width = wrapper.clientWidth;
+            const height = wrapper.clientHeight;
+            if (!width || !height || (width === canvas.width && height === canvas.height)) return;
+            const transform = canvas.viewportTransform.slice();
+            transform[4] += (width - canvas.width) / 2;
+            transform[5] += (height - canvas.height) / 2;
+            canvas.setDimensions({ width, height });
+            canvas.setViewportTransform(transform);
+            canvas.requestRenderAll();
+        }
+
         function inisialisasiKanvas(pMeter, lMeter) {
             activeDimensi.p = pMeter;
             activeDimensi.l = lMeter;
