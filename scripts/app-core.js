@@ -219,7 +219,7 @@
       'inventory': ['Lihat Agregasi Total per SKU', 'Klik Baris SKU -> Detail Rak Terbuka ke Bawah', 'Upload Excel / Input Stok / Transfer Antar Rak', 'Rak Kosong Otomatis Bersih & Ledger Tercatat'],
       'locations': ['Filter Gudang atau Cari Kode Rak / SKU', 'Lihat Daftar Rak yang Terisi Stok', 'Cek Rincian SKU, Batch & Jumlah per Rak', 'Cetak Daftar Isi Rak Aktif'],
       'rack-barcode': ['Pahami Format SITE-ZONE-AISLE-RACK-LEVEL-BIN', 'Isi Rentang Generate Rak', 'Sistem Tolak Kode Rak Duplikat', 'Cetak Massal / Cetak Ulang Label Satuan'],
-      'pallet-label': ['Pilih SKU dan isi data pallet', 'Masukkan nomor awal dan jumlah lembar', 'Periksa QR dan cetak satu label per halaman A4'],
+      'pallet-label': ['Pilih SKU dan isi data pallet', 'Simpan label dengan nomor awal dan jumlah pallet', 'Cetak ulang nomor tersimpan atau tambah nomor berurutan dari riwayat'],
       'rack-scanner': ['Pindai QR / Barcode Rak dengan kamera atau scanner', 'Tinjau SKU, batch, qty, bucket & expired di rak', 'Gunakan hasil scan untuk filter barang DO / Surat Jalan', 'Buka hitung Stock Opname untuk rak terpilih'],
       'occupancy': ['Pilih Filter Gudang', 'Tinjau peta okupansi pallet tiap rak', 'Isi dimensi gudang, pallet, tier, utilisasi rak & staging', 'Bandingkan kapasitas pallet dan luas yang dibutuhkan; cetak PDF'],
       'dock': ['Catat Truk + Asal/Tujuan + SKU & Qty', 'Pilih Gudang, Armada & Karyawan PIC', 'Mulai Proses Bongkar/Muat', 'Selesaikan untuk Mencatat TAT'],

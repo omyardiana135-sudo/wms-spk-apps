@@ -111,6 +111,7 @@ const DB_SCHEMA = {
   SystemLogs: [
     'id', 'timestamp', 'module', 'action', 'actor', 'role', 'detail'
   ],
+  PalletLabelBatches: ['batchJson'],
   TeamMessages: ['id', 'senderId', 'senderName', 'text', 'time', 'readByJson'], Notifications: [
     'id', 'targetRolesJson', 'title', 'message', 'menu',
     'time', 'read', 'severity'
@@ -178,6 +179,12 @@ function executeAction_(action, payload) {
         const readMessages = markTeamMessagesRead_(payload.userId, payload.messageIds);
         SpreadsheetApp.flush();
         return readMessages;
+      case 'getPalletLabelBatches':
+        return { ok: true, batches: readPalletLabelBatches_() };
+      case 'savePalletLabelBatch':
+        const labelBatch = savePalletLabelBatch_(payload);
+        SpreadsheetApp.flush();
+        return labelBatch;
       case 'syncFullState':
         writeFullDatabaseState_(payload);
         return { ok: true, syncedAt: new Date().toISOString() };
@@ -241,6 +248,114 @@ function teamMessagesSheet_() {
   }
   if (!sheet) throw new Error('Sheet TeamMessages belum tersedia.');
   return sheet;
+}
+
+function palletLabelSheet_() {
+  const ss = SpreadsheetApp.openById(getSpreadsheetId_());
+  let sheet = ss.getSheetByName('PalletLabelBatches');
+  if (!sheet) {
+    sheet = ss.insertSheet('PalletLabelBatches');
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1).setValue('batchJson');
+    sheet.setFrozenRows(1);
+  }
+  if (String(sheet.getRange(1, 1).getValue()) !== 'batchJson') {
+    throw new Error('Struktur sheet riwayat label tidak valid.');
+  }
+  return sheet;
+}
+
+function readPalletLabelBatches_() {
+  const sheet = palletLabelSheet_();
+  const last = sheet.getLastRow();
+  if (last < 2) return [];
+  return sheet.getRange(2, 1, last - 1, 1).getValues().map(function(row) {
+    const batch = JSON.parse(String(row[0]));
+    if (!batch || !batch.id || !batch.seriesId || !batch.start || !batch.count || !batch.data || !batch.request) {
+      throw new Error('Riwayat label pallet tidak valid. Hubungi administrator.');
+    }
+    return batch;
+  });
+}
+
+function palletLabelNumbers_(start, count) {
+  const match = /^(.*?)(\d+)$/.exec(String(start || '').trim());
+  if (!match || start.length > 40 || !Number.isSafeInteger(Number(match[2])) ||
+      !Number.isInteger(count) || count < 1 || count > 200 ||
+      !Number.isSafeInteger(Number(match[2]) + count - 1)) return null;
+  const first = Number(match[2]);
+  const numbers = Array.from({ length: count }, function(_, index) {
+    return match[1] + String(first + index).padStart(match[2].length, '0');
+  });
+  return numbers.some(function(number) { return number.length > 40; }) ? null : numbers;
+}
+
+function savePalletLabelBatch_(payload) {
+  const id = String(payload.id || '');
+  const count = Number(payload.count);
+  if (!/^PLB-[A-Za-z0-9-]{1,100}$/.test(id) || !Number.isInteger(count) || count < 1 || count > 200) {
+    throw new Error('ID atau jumlah label tidak valid.');
+  }
+  const seriesId = String(payload.seriesId || '');
+  let request;
+  if (seriesId) {
+    request = { id: id, count: count, seriesId: seriesId };
+  } else {
+    const source = payload.data || {};
+    const data = {};
+    ['sku', 'name', 'uom', 'status', 'warehouseId', 'warehouseName', 'checker', 'expiry', 'arrival', 'lastCheck', 'notes'].forEach(function(key) {
+      data[key] = String(source[key] || '').trim();
+    });
+    data.qty = Number(source.qty);
+    if (!data.sku || data.sku.length > 60 || !data.name || data.name.length > 100 ||
+        !data.uom || data.uom.length > 20 || !data.warehouseId || data.warehouseId.length > 100 ||
+        !data.warehouseName || data.warehouseName.length > 200 ||
+        !data.checker || data.checker.length > 80 || data.notes.length > 150 ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(data.expiry) || !/^\d{4}-\d{2}-\d{2}$/.test(data.arrival) ||
+        (data.lastCheck && !/^\d{4}-\d{2}-\d{2}$/.test(data.lastCheck)) ||
+        ['AVAILABLE', 'QUARANTINE', 'HOLD', 'DAMAGED'].indexOf(data.status) === -1 ||
+        !Number.isFinite(data.qty) || data.qty <= 0) {
+      throw new Error('Data label pallet tidak valid.');
+    }
+    request = { id: id, count: count, start: String(payload.start || '').trim(), data: data };
+  }
+  const batches = readPalletLabelBatches_();
+  const existing = batches.find(function(batch) { return batch.id === id; });
+  if (existing) {
+    if (JSON.stringify(existing.request) !== JSON.stringify(request)) throw new Error('ID permintaan sudah digunakan untuk data berbeda.');
+    return { ok: true, batch: existing };
+  }
+  let start, data;
+  if (seriesId) {
+    const series = batches.filter(function(batch) { return batch.seriesId === seriesId; });
+    const first = series.find(function(batch) { return batch.id === seriesId; });
+    if (!first) throw new Error('Riwayat label tidak ditemukan. Muat ulang dan coba lagi.');
+    const last = series[series.length - 1];
+    const previous = palletLabelNumbers_(last.start, last.count);
+    if (!previous) throw new Error('Nomor riwayat label tidak valid.');
+    const match = /^(.*?)(\d+)$/.exec(previous[previous.length - 1]);
+    if (!Number.isSafeInteger(Number(match[2]) + 1)) throw new Error('Nomor pallet berikutnya terlalu besar.');
+    start = match[1] + String(Number(match[2]) + 1).padStart(match[2].length, '0');
+    data = first.data;
+  } else {
+    start = request.start;
+    data = request.data;
+  }
+  const numbers = palletLabelNumbers_(start, count);
+  if (!numbers) throw new Error('Nomor pallet atau jumlah label tidak valid.');
+  const used = new Set();
+  batches.forEach(function(batch) {
+    const existingNumbers = palletLabelNumbers_(batch.start, batch.count);
+    if (!existingNumbers) throw new Error('Nomor riwayat label tidak valid.');
+    existingNumbers.forEach(function(number) { used.add(number.toUpperCase()); });
+  });
+  const duplicate = numbers.find(function(number) { return used.has(number.toUpperCase()); });
+  if (duplicate) throw new Error('Nomor pallet ' + duplicate + ' sudah tersimpan. Pilih nomor lain.');
+  const batch = { id: id, seriesId: seriesId || id, start: start, count: count, data: data,
+    createdAt: new Date().toISOString(), request: request };
+  palletLabelSheet_().appendRow([JSON.stringify(batch)]);
+  return { ok: true, batch: batch };
 }
 
 function teamMessageFromRow_(row) {

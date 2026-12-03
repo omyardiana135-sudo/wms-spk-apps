@@ -411,7 +411,7 @@ test('vendor template has an instruction sheet and blank category defaults to go
   assert.equal(c.prepareVendorImport([row])[0].record.category, 'BARANG');
 });
 
-test('pallet labels need no rack and encode each pallet number in a single QR', () => {
+test('pallet labels are saved before printing and encode each pallet number in one QR', async () => {
   const { c, nodes } = app();
   vm.runInContext(operations, c);
   const fields = { sku: 'SKU-01', name: 'Tepung', qty: '24', uom: 'BOX', status: 'AVAILABLE',
@@ -425,13 +425,23 @@ test('pallet labels need no rack and encode each pallet number in a single QR', 
   c.QRCode.CorrectLevel = { M: 0 };
   c.getComp = () => ({ logoDataUrl: 'data:image/png;base64,LOGO' });
   c.getUser = () => ({ name: 'Petugas' });
+  c.state.currentUserId = 'a';
+  c.state.isAuthenticated = true;
+  const saved = [];
+  c.callBackendApi = (action, payload) => {
+    if (action === 'getPalletLabelBatches') return Promise.resolve({ ok: true, batches: saved });
+    const batch = { id: payload.id, seriesId: payload.id, start: payload.start, count: payload.count, data: payload.data };
+    saved.push(batch);
+    return Promise.resolve({ ok: true, batch });
+  };
   const form = {};
   c.renderPalletLabel(form);
   assert.doesNotMatch(form.innerHTML, /pl-rack|Kode rak/);
   let printed;
   c.openPrintModal = (title, html, before, css) => { printed = { title, html, css }; };
   c.showToast = () => {};
-  c.printPalletLabels({ preventDefault() {} });
+  await c.printPalletLabels({ preventDefault() {} });
+  assert.equal(saved.length, 1);
   assert.deepEqual(encoded.map(item => item.no_pallet), ['PAL-009', 'PAL-010', 'PAL-011']);
   for (const item of encoded) {
     assert.equal(item.nama_sku, 'Tepung');
@@ -451,14 +461,121 @@ test('pallet labels need no rack and encode each pallet number in a single QR', 
   assert.doesNotMatch(printed.html, /<svg|LOKASI GUDANG \/ RAK/);
   assert.ok(printed.css.includes('size:A4'));
   nodes['pl-name'].value = 'N'.repeat(100);
-  c.printPalletLabels({ preventDefault() {} });
+  saved[0].data.name = nodes['pl-name'].value;
+  c.printSavedPalletLabels(saved[0].data, ['PAL-009']);
   assert.ok(printed.html.includes('class="pl-label pl-compact"'));
   nodes['pl-number'].value = 'PAL';
   printed = null;
-  c.printPalletLabels({ preventDefault() {} });
+  await c.printPalletLabels({ preventDefault() {} });
   assert.equal(printed, null);
   nodes['pl-number'].value = 'PAL-009';
   nodes['pl-warehouse'].value = 'missing';
-  c.printPalletLabels({ preventDefault() {} });
+  await c.printPalletLabels({ preventDefault() {} });
   assert.equal(printed, null);
+});
+
+function fakePalletBackend() {
+  const rows = [['batchJson']];
+  let held = false;
+  const sheet = {
+    getLastRow() { return rows.length; },
+    getRange(row, col, height = 1, width = 1) {
+      return {
+        getValue() { return rows[row - 1][col - 1]; },
+        getValues() { return rows.slice(row - 1, row - 1 + height).map(r => r.slice(col - 1, col - 1 + width)); }
+      };
+    },
+    appendRow(row) { rows.push(Array.from(row)); }
+  };
+  const c = vm.createContext({
+    LockService: { getScriptLock() { return {
+      tryLock() { if (held) return false; held = true; return true; },
+      releaseLock() { held = false; }
+    }; } },
+    SpreadsheetApp: { openById() { return { getSheetByName() { return sheet; } }; }, flush() {} }
+  });
+  vm.runInContext(backend, c);
+  c.getSpreadsheetId_ = () => 'test';
+  return { c, rows };
+}
+
+test('label batches reject duplicate pallet numbers and extension retries are idempotent', () => {
+  const { c, rows } = fakePalletBackend();
+  const data = { sku: 'S1', name: 'Tepung', qty: 24, uom: 'BOX', status: 'AVAILABLE',
+    warehouseId: 'WH-ALL', warehouseName: 'Gudang Umum', checker: 'Petugas',
+    expiry: '2027-01-01', arrival: '2026-12-03', lastCheck: '', notes: '' };
+  const first = { id: 'PLB-1', start: 'PAL-009', count: 3, data };
+  assert.equal(c.executeAction_('savePalletLabelBatch', first).ok, true);
+  assert.equal(c.executeAction_('savePalletLabelBatch', first).ok, true);
+  const duplicate = c.executeAction_('savePalletLabelBatch', { ...first, id: 'PLB-2', start: 'pal-010' });
+  assert.equal(duplicate.ok, false);
+  assert.match(duplicate.error, /sudah tersimpan/);
+  const next = { id: 'PLB-3', seriesId: 'PLB-1', count: 2 };
+  assert.equal(c.executeAction_('savePalletLabelBatch', next).batch.start, 'PAL-012');
+  assert.equal(c.executeAction_('savePalletLabelBatch', next).batch.start, 'PAL-012');
+  assert.equal(c.executeAction_('savePalletLabelBatch', { ...next, count: 3 }).ok, false);
+  assert.equal(c.executeAction_('savePalletLabelBatch', { ...first, id: 'PLB-4', start: 'PAL-020', data: { ...data, qty: -1 } }).ok, false);
+  assert.equal(c.executeAction_('savePalletLabelBatch', { id: 'PLB-5', seriesId: 'PLB-missing', count: 1 }).ok, false);
+  assert.equal(rows.length, 3);
+  assert.deepEqual(Array.from(c.executeAction_('getPalletLabelBatches', {}).batches, x => x.start), ['PAL-009', 'PAL-012']);
+  assert.equal(c.executeAction_('savePalletLabelBatch', { ...first, id: 'PLB-6', start: 'PAL-014', count: 1 }).ok, true);
+  const overlappingExtension = c.executeAction_('savePalletLabelBatch', { id: 'PLB-7', seriesId: 'PLB-1', count: 1 });
+  assert.equal(overlappingExtension.ok, false);
+  assert.match(overlappingExtension.error, /sudah tersimpan/);
+  assert.equal(rows.length, 4);
+});
+
+test('lost save response retries the same request without reserving more numbers', async () => {
+  const { c, nodes } = app();
+  const server = fakePalletBackend();
+  vm.runInContext(operations, c);
+  c.state.currentUserId = 'a';
+  c.state.isAuthenticated = true;
+  c.showToast = () => {};
+  const data = { sku: 'S1', name: 'Tepung', qty: 24, uom: 'BOX', status: 'AVAILABLE',
+    warehouseId: 'WH-ALL', warehouseName: 'Gudang Umum', checker: 'Petugas',
+    expiry: '2027-01-01', arrival: '2026-12-03', lastCheck: '', notes: '' };
+  const request = { start: 'PAL-001', count: 2, data };
+  const ids = [];
+  let first = true;
+  c.callBackendApi = (action, payload) => {
+    if (action === 'getPalletLabelBatches') return Promise.resolve(server.c.executeAction_(action, payload));
+    ids.push(payload.id);
+    const result = server.c.executeAction_(action, payload);
+    if (first) { first = false; return Promise.reject(new Error('response lost')); }
+    return Promise.resolve(result);
+  };
+  let confirmations = 0;
+  await c.savePalletLabelRequest(request, () => { confirmations++; });
+  assert.equal(confirmations, 0);
+  await c.savePalletLabelRequest(request, () => { confirmations++; });
+  assert.equal(confirmations, 1);
+  assert.equal(ids[0], ids[1]);
+  assert.equal(server.rows.length, 2);
+});
+
+test('reprints can select one number and extensions save before printing', async () => {
+  const { c, nodes } = app();
+  vm.runInContext(operations, c);
+  c.state.currentUserId = 'a';
+  c.state.isAuthenticated = true;
+  c.palletLabelBatches = [{ id: 'PLB-1', seriesId: 'PLB-1', start: 'PAL-009', count: 3, data: { sku: 'S1' } }];
+  nodes['pl-history-select-0'] = { value: '1' };
+  nodes['pl-history-copies-0'] = { value: '2' };
+  nodes['pl-history-add-0'] = { value: '2' };
+  let printed;
+  c.printSavedPalletLabels = (data, numbers) => { printed = Array.from(numbers); };
+  c.showToast = () => {};
+  c.reprintPalletLabelBatch(0);
+  assert.deepEqual(printed, ['PAL-010', 'PAL-010']);
+  let resolveSave;
+  c.callBackendApi = (action, payload) => action === 'getPalletLabelBatches'
+    ? Promise.resolve({ ok: true, batches: [] })
+    : new Promise(resolve => { resolveSave = () => resolve({ ok: true, batch: { data: { sku: 'S1' }, start: 'PAL-012', count: 2 } }); });
+  printed = null;
+  const saving = c.extendPalletLabelBatch(0);
+  assert.equal(printed, null);
+  resolveSave();
+  await saving;
+  assert.deepEqual(printed, ['PAL-012', 'PAL-013']);
 });
