@@ -1782,7 +1782,7 @@
       var logoNotice = getComp().logoDataUrl ? '' : '<p class="rounded-xl bg-amber-50 border border-amber-200 p-3 text-amber-800">Logo perusahaan belum tersedia. Unggah logo PT Solusi Pangan Kita di Pengaturan agar tercetak pada label.</p>';
       c.innerHTML = et('section', 'rounded-2xl border bg-white p-5 space-y-4 text-xs',
         et('div', '', et('h2', 'text-sm font-bold', 'Cetak Label Pallet Bahan Baku A4') +
-          et('p', 'mt-1 text-slate-500', 'Simpan label untuk cetak ulang atau menambah nomor pallet. Label lama tidak otomatis masuk riwayat; periksa nomor label lama agar tidak terpakai kembali.') +
+          et('p', 'mt-1 text-slate-500', 'Nomor pallet dapat sama untuk SKU berbeda. Kombinasi nomor dan SKU yang sama tidak dapat disimpan dua kali. Label lama tidak otomatis masuk riwayat; periksa agar tidak terpakai kembali.') +
           et('p', 'mt-1 text-amber-700 font-semibold', 'Simpan dan cetak label belum mencatat pallet atau mengubah stok sistem. Tabel stok dan QC pada label diisi manual.')) +
         logoNotice +
         '<form onsubmit="printPalletLabels(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">' +

@@ -567,7 +567,7 @@ test('label history remains readable during an unrelated database lock but write
   server.releaseLock();
 });
 
-test('label batches reject duplicate pallet numbers and extension retries are idempotent', () => {
+test('label batches permit the same pallet number for different SKUs but reject the same combination', () => {
   const { c, rows } = fakePalletBackend();
   const data = { sku: 'S1', name: 'Tepung', qty: 24, uom: 'BOX', status: 'AVAILABLE',
     warehouseId: 'WH-ALL', warehouseName: 'Gudang Umum', checker: 'Petugas',
@@ -578,19 +578,25 @@ test('label batches reject duplicate pallet numbers and extension retries are id
   const duplicate = c.executeAction_('savePalletLabelBatch', { ...first, id: 'PLB-2', start: 'pal-010' });
   assert.equal(duplicate.ok, false);
   assert.match(duplicate.error, /sudah tersimpan/);
+  const differentSku = c.executeAction_('savePalletLabelBatch', { ...first, id: 'PLB-OTHER', data: { ...data, sku: 'S2' } });
+  assert.equal(differentSku.ok, true);
+  const caseVariant = c.executeAction_('savePalletLabelBatch', { ...first, id: 'PLB-CASE', data: { ...data, sku: ' s1 ' } });
+  assert.equal(caseVariant.ok, false);
   const next = { id: 'PLB-3', seriesId: 'PLB-1', count: 2 };
   assert.equal(c.executeAction_('savePalletLabelBatch', next).batch.start, 'PAL-012');
   assert.equal(c.executeAction_('savePalletLabelBatch', next).batch.start, 'PAL-012');
+  const otherExtension = { id: 'PLB-OTHER-EXT', seriesId: 'PLB-OTHER', count: 2 };
+  assert.equal(c.executeAction_('savePalletLabelBatch', otherExtension).batch.start, 'PAL-012');
   assert.equal(c.executeAction_('savePalletLabelBatch', { ...next, count: 3 }).ok, false);
   assert.equal(c.executeAction_('savePalletLabelBatch', { ...first, id: 'PLB-4', start: 'PAL-020', data: { ...data, qty: -1 } }).ok, false);
   assert.equal(c.executeAction_('savePalletLabelBatch', { id: 'PLB-5', seriesId: 'PLB-missing', count: 1 }).ok, false);
-  assert.equal(rows.length, 3);
-  assert.deepEqual(Array.from(c.executeAction_('getPalletLabelBatches', {}).batches, x => x.start), ['PAL-009', 'PAL-012']);
+  assert.equal(rows.length, 5);
+  assert.deepEqual(Array.from(c.executeAction_('getPalletLabelBatches', {}).batches, x => x.start), ['PAL-009', 'PAL-009', 'PAL-012', 'PAL-012']);
   assert.equal(c.executeAction_('savePalletLabelBatch', { ...first, id: 'PLB-6', start: 'PAL-014', count: 1 }).ok, true);
   const overlappingExtension = c.executeAction_('savePalletLabelBatch', { id: 'PLB-7', seriesId: 'PLB-1', count: 1 });
   assert.equal(overlappingExtension.ok, false);
   assert.match(overlappingExtension.error, /sudah tersimpan/);
-  assert.equal(rows.length, 4);
+  assert.equal(rows.length, 6);
 });
 
 test('lost save response retries the same request without reserving more numbers', async () => {

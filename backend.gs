@@ -353,12 +353,13 @@ function savePalletLabelBatch_(payload) {
   if (!numbers) throw new Error('Nomor pallet atau jumlah label tidak valid.');
   const used = new Set();
   batches.forEach(function(batch) {
+    if (String(batch.data.sku || '').trim().toUpperCase() !== data.sku.toUpperCase()) return;
     const existingNumbers = palletLabelNumbers_(batch.start, batch.count);
     if (!existingNumbers) throw new Error('Nomor riwayat label tidak valid.');
     existingNumbers.forEach(function(number) { used.add(number.toUpperCase()); });
   });
   const duplicate = numbers.find(function(number) { return used.has(number.toUpperCase()); });
-  if (duplicate) throw new Error('Nomor pallet ' + duplicate + ' sudah tersimpan. Pilih nomor lain.');
+  if (duplicate) throw new Error('Nomor pallet ' + duplicate + ' sudah tersimpan untuk SKU ' + data.sku + '. Pilih nomor lain.');
   const batch = { id: id, seriesId: seriesId || id, start: start, count: count, data: data,
     createdAt: new Date().toISOString(), request: request };
   palletLabelSheet_().appendRow([JSON.stringify(batch)]);
