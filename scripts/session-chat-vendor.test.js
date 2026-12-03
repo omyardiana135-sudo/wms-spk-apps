@@ -86,6 +86,55 @@ test('a removed account does not fall back to the first administrator', () => {
   assert.equal(nodes['login-screen'].classList.contains('hidden'), false);
 });
 
+test('slow background spreadsheet pulls do not queue overlapping requests', async () => {
+  const { c } = app();
+  c.isGasEnv = () => true;
+  c.state.pendingCloudSync = false;
+  let resolvePull, calls = 0;
+  c.callBackendApi = () => {
+    calls++;
+    return new Promise(resolve => { resolvePull = resolve; });
+  };
+  const first = c.pullFromSpreadsheetBackground(true);
+  const second = c.pullFromSpreadsheetBackground(true);
+  assert.equal(first, second);
+  assert.equal(calls, 1);
+  resolvePull({ ok: false, error: 'unavailable' });
+  assert.equal(await first, false);
+  const third = c.pullFromSpreadsheetBackground(true);
+  assert.equal(calls, 2);
+  resolvePull({ ok: false, error: 'unavailable' });
+  await third;
+});
+
+test('scheduled background pulls pause on the pallet label screen or while saving', () => {
+  const { c } = app();
+  let init, scheduled, pulls = 0;
+  c.window.addEventListener = (name, handler) => { if (name === 'DOMContentLoaded') init = handler; };
+  c.location = { hash: '' };
+  c.navigator = {};
+  c.document.body = {};
+  c.MutationObserver = function() { this.observe = function() {}; };
+  c.setInterval = (callback, delay) => { if (delay === 10000) scheduled = callback; };
+  c.setTimeout = () => 1;
+  c.palletLabelSaving = false;
+  vm.runInContext(workflows, c);
+  for (const name of ['applyUiPreferences', 'renderApp', 'setupTeamChatSync', 'updateDigitalClock',
+    'updateChatBadge', 'pullTeamMessages', 'enhanceSearchableSelects']) c[name] = () => {};
+  c.pullFromSpreadsheetBackground = () => { pulls++; };
+  init();
+  c.state.isAuthenticated = true;
+  c.state.activeMenu = 'pallet-label';
+  scheduled();
+  c.state.activeMenu = 'inventory';
+  c.palletLabelSaving = true;
+  scheduled();
+  assert.equal(pulls, 0);
+  c.palletLabelSaving = false;
+  scheduled();
+  assert.equal(pulls, 1);
+});
+
 test('pallet menu migration respects existing restricted access', () => {
   const { c } = app();
   const warehouseUser = { role: 'STAFF_GUDANG', menuAccessVersion: 3, accessMenuIds: ['inventory'] };

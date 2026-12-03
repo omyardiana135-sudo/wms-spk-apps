@@ -4562,6 +4562,7 @@
       setInterval(updateChatBadge, 5000);
       setInterval(pullTeamMessages, 5000);
       setInterval(function() {
+        if (palletLabelSaving || (state.isAuthenticated && state.activeMenu === 'pallet-label')) return;
         pullFromSpreadsheetBackground(true);
       }, 10000);
       enhanceSearchableSelects();

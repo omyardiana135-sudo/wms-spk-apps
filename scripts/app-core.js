@@ -395,6 +395,7 @@
     var pendingSkuMasterRows = [];
     var syncTimer = null;
     var isCloudSyncing = false;
+    var pendingSpreadsheetPull = null;
     var localStateRevision = 0;
     var doDraftItems = [];
     var dockFormItems = [];
@@ -1000,9 +1001,10 @@
         if (!silent) showToast('Sinkronisasi Berlangsung', 'Perubahan lokal sedang disimpan; coba tarik data lagi setelah sinkronisasi selesai.', 'warning');
         return;
       }
+      if (pendingSpreadsheetPull) return pendingSpreadsheetPull;
       var pullRevision = localStateRevision;
       updateSyncPill('Sinkronisasi...', 'bg-blue-600 animate-pulse');
-      return callBackendApi('getAllState')
+      pendingSpreadsheetPull = callBackendApi('getAllState')
         .then(function(res) {
           if (pullRevision !== localStateRevision || isCloudSyncing) {
             if (state.pendingCloudSync && state.apiConfig && state.apiConfig.autoSync && !isCloudSyncing) syncPendingStateToSpreadsheet();
@@ -1067,7 +1069,10 @@
           updateSyncPill('Local Cache', 'bg-amber-500');
           if (!silent) showToast('Tarik Data Gagal', error.message || 'Data Spreadsheet tidak dapat dimuat.', 'error');
           return false;
+        }).finally(function() {
+          pendingSpreadsheetPull = null;
         });
+      return pendingSpreadsheetPull;
     }
 
     function isPickingComplete(d) {
