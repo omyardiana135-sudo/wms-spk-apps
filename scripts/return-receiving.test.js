@@ -128,6 +128,58 @@ test('return history tab refreshes without recreating the form or clearing its d
   assert.equal(loads, 1);
 });
 
+test('return history reuses in-flight reads after rerender and displays the result', async () => {
+  let resolveRead, calls = 0, current = {};
+  const c = vm.createContext({
+    SESSION_KEY: 'test', state: { isAuthenticated: true, currentUserId: 'U1', activeMenu: 'return-receiving' },
+    setTimeout, clearTimeout
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, 'app-operations.js'), 'utf8'), c);
+  c.$ = id => id === 'return-history' ? current : null;
+  c.isGasEnv = () => true;
+  c.esc = String;
+  c.callBackendApi = () => { calls++; return new Promise(resolve => { resolveRead = resolve; }); };
+  const read = c.loadReturnReceiptHistory(false);
+  current = {};
+  c.loadReturnReceiptHistory(false);
+  assert.equal(calls, 1);
+  resolveRead({ ok: true, receipts: [{ sj: 'SJ-1', status: 'Sesuai', receivedAt: '2026-12-03T11:30', senderName: 'Asal', receiverName: 'Tujuan' }] });
+  await read;
+  assert.match(current.innerHTML, /SJ-1/);
+  assert.match(current.innerHTML, /Cetak \/ PDF/);
+  current = {};
+  c.loadReturnReceiptHistory(false);
+  assert.equal(calls, 1);
+  assert.match(current.innerHTML, /SJ-1/);
+});
+
+test('return history timeout can be retried and stale responses cannot replace a new session', async () => {
+  let timer, resolveOld, resolveRetry, calls = 0;
+  const current = {};
+  const c = vm.createContext({
+    SESSION_KEY: 'test', state: { isAuthenticated: true, currentUserId: 'U1', activeMenu: 'return-receiving' },
+    setTimeout(fn) { timer = fn; return 1; }, clearTimeout() {}
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, 'app-operations.js'), 'utf8'), c);
+  c.$ = id => id === 'return-history' ? current : null;
+  c.isGasEnv = () => true;
+  c.esc = String;
+  c.callBackendApi = () => new Promise(resolve => { if (++calls === 1) resolveOld = resolve; else resolveRetry = resolve; });
+  const first = c.loadReturnReceiptHistory(false);
+  timer();
+  await first;
+  assert.match(current.textContent, /Waktu tunggu habis/);
+  c.loadReturnReceiptHistory(false);
+  assert.equal(calls, 1);
+  const retry = c.loadReturnReceiptHistory(true);
+  c.resetReturnReceiptHistory();
+  c.state.currentUserId = 'U2';
+  resolveRetry({ ok: true, receipts: [] });
+  resolveOld({ ok: true, receipts: [{ sj: 'Stale' }] });
+  await retry;
+  assert.equal(c.returnReceiptHistory.length, 0);
+});
+
 test('return save shows progress until the backend succeeds or fails', async () => {
   for (const outcome of ['success', 'failure']) {
     let resolveBackend, rejectBackend, calls = 0;
@@ -211,6 +263,39 @@ test('return operations enforce receiving access and persist independently of st
   assert.equal(c.apiCall('saveReturnReceipt', draft(), 'allowed').ok, true);
   assert.equal(rows.length, 2);
   assert.match(c.apiCall('saveReturnReceipt', draft({ sj: 'SJ-2' }), 'allowed').error, /data berbeda/);
+});
+
+test('return history reads existing and missing sheets without waiting for the write lock', () => {
+  const server = backend();
+  let attempts = 0;
+  server.context.LockService.getScriptLock = () => ({ tryLock() { attempts++; return false; }, releaseLock() {} });
+  assert.equal(server.context.apiCall('getReturnReceipts', {}, 'allowed').receipts.length, 0);
+  assert.equal(server.rows.length, 0);
+  server.rows.push(['receiptJson'], [JSON.stringify({ id: 'R1', items: [], photos: [] })]);
+  assert.equal(server.context.apiCall('getReturnReceipts', {}, 'allowed').receipts.length, 1);
+  assert.equal(server.context.apiCall('getReturnReceipts', {}, 'denied').ok, false);
+  assert.equal(attempts, 0);
+});
+
+test('return print includes receipt details and escapes user supplied text', () => {
+  const c = vm.createContext({ SESSION_KEY: 'test' });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, 'app-operations.js'), 'utf8'), c);
+  let printed;
+  c.esc = value => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  c.docHeaderHtml = (title, code) => '<header>' + c.esc(title + ' ' + code) + '</header>';
+  c.openPrintModal = (title, html) => { printed = { title, html }; };
+  c.printReturnReceipt({
+    sj: 'SJ-1', receivedAt: '2026-12-03T11:30', senderName: 'Asal', receiverName: 'Tujuan',
+    status: 'Tidak Sesuai', createdByName: 'Petugas', detail: '<rusak>', actions: ['Revisi SJ'],
+    photos: [{ name: 'bukti.png' }], items: [
+      { sku: 'SKU1', name: 'Barang', uom: 'PCS', sjQty: 4, physicalQty: 3, difference: -1, condition: 'Rusak' }
+    ]
+  });
+  assert.equal(printed.title, 'Penerimaan Retur SJ-1');
+  for (const text of ['SJ-1', 'Asal', 'Tujuan', 'SKU1', 'Barang', '4 PCS', '3 PCS', '-1 PCS', 'Rusak', '&lt;rusak&gt;', 'Revisi SJ', 'bukti.png', 'Petugas']) {
+    assert.ok(printed.html.includes(text), text);
+  }
+  assert.doesNotMatch(printed.html, /<rusak>/);
 });
 
 test('return validation rejects missing SJ, negative quantities and incomplete findings', () => {

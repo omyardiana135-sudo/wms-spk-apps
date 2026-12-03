@@ -1535,7 +1535,7 @@
       state.currentUserId = null;
       closeTeamChat();
       if ($('crud-modal') && !$('crud-modal').classList.contains('hidden')) closeCrudModal();
-      if (typeof returnReceiptHistory !== 'undefined') returnReceiptHistory = [];
+      if (typeof resetReturnReceiptHistory === 'function') resetReturnReceiptHistory();
       if (typeof returnReceiptPreview !== 'undefined') returnReceiptPreview = null;
       if ($('team-chat-body')) $('team-chat-body').innerHTML = '';
       teamChatBackendAvailable = false;

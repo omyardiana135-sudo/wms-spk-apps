@@ -76,6 +76,11 @@
     }
 
     var returnReceiptHistory = [];
+    var returnHistoryOwner = null;
+    var returnHistoryLoaded = false;
+    var returnHistoryError = '';
+    var returnHistoryRequest = null;
+    var returnHistorySequence = 0;
     var returnReceiptPreview = null;
     var returnPendingRequest = null;
     var returnPendingOwner = null;
@@ -149,10 +154,10 @@
           $('return-retry-note').textContent = 'Ada penyimpanan retur dari akun lain yang belum dipastikan. Login kembali dengan akun tersebut untuk mencoba ulang.';
         }
       }
-      switchReturnReceiptTab(returnReceiptTab);
+      switchReturnReceiptTab(returnReceiptTab, true);
     }
 
-    function switchReturnReceiptTab(tab) {
+    function switchReturnReceiptTab(tab, restoring) {
       returnReceiptTab = tab === 'history' ? 'history' : 'form';
       ['form', 'history'].forEach(function(name) {
         var active = returnReceiptTab === name;
@@ -165,7 +170,7 @@
             (active ? 'bg-blue-700 text-white' : 'border bg-white text-slate-700');
         }
       });
-      if (returnReceiptTab === 'history') loadReturnReceiptHistory();
+      if (returnReceiptTab === 'history') loadReturnReceiptHistory(!restoring);
     }
 
     function addReturnSkuRow() {
@@ -280,6 +285,7 @@
           returnSaveInFlight = false;
           var owner = returnPendingOwner;
           returnPendingOwner = null;
+          if (returnHistoryOwner === owner) resetReturnReceiptHistory();
           showToast('Retur Disimpan', 'Catatan retur tersimpan. Periksa dan salin format email.', 'success');
           if (state.currentUserId === owner && state.activeMenu === 'return-receiving') {
             renderActiveModule();
@@ -299,25 +305,64 @@
       });
     }
 
-    function loadReturnReceiptHistory() {
+    function resetReturnReceiptHistory() {
+      returnHistorySequence++;
+      returnReceiptHistory = [];
+      returnHistoryOwner = null;
+      returnHistoryLoaded = false;
+      returnHistoryError = '';
+      returnHistoryRequest = null;
+    }
+
+    function renderReturnReceiptHistory() {
       var container = $('return-history');
       if (!container) return;
-      if (!isGasEnv()) { container.textContent = 'Riwayat tersedia melalui Apps Script.'; return; }
-      var userId = state.currentUserId;
-      container.textContent = 'Memuat riwayat...';
-      callBackendApi('getReturnReceipts').then(function(result) {
-        if (state.currentUserId !== userId || $('return-history') !== container) return;
-        if (!result || !result.ok || !Array.isArray(result.receipts)) throw new Error(result && result.error || 'Respons tidak valid.');
-        returnReceiptHistory = result.receipts.slice().reverse();
+      if (returnHistoryLoaded) {
         container.innerHTML = returnReceiptHistory.length ? returnReceiptHistory.map(function(receipt, index) {
           return '<div class="flex flex-wrap justify-between items-center gap-2 border-b py-3"><div><strong>' +
             esc(receipt.sj) + '</strong> · ' + esc(receipt.status) + '<br/><span class="text-slate-500">' +
             esc(receipt.receivedAt.replace('T', ' ') + ' · ' + receipt.senderName + ' → ' + receipt.receiverName) +
-            '</span></div><button type="button" onclick="openReturnHistoryPreview(' + index + ')" class="px-3 py-2 rounded-xl border">Lihat Email &amp; Foto</button></div>';
+            '</span></div><div class="flex flex-wrap gap-2"><button type="button" onclick="openReturnHistoryPreview(' + index + ')" class="px-3 py-2 rounded-xl border">Lihat Email &amp; Foto</button>' +
+            '<button type="button" onclick="printReturnHistory(' + index + ')" class="px-3 py-2 rounded-xl border">Cetak / PDF</button></div></div>';
         }).join('') : 'Belum ada penerimaan retur.';
-      }).catch(function(error) {
-        if ($('return-history') === container) container.textContent = 'Riwayat gagal dimuat: ' + error.message;
+      } else {
+        container.textContent = returnHistoryError ? 'Riwayat gagal dimuat: ' + returnHistoryError : 'Memuat riwayat...';
+      }
+    }
+
+    function loadReturnReceiptHistory(force) {
+      var container = $('return-history');
+      if (!container) return;
+      if (!isGasEnv()) { container.textContent = 'Riwayat tersedia melalui Apps Script.'; return; }
+      var userId = state.currentUserId;
+      if (returnHistoryOwner !== userId) {
+        resetReturnReceiptHistory();
+        returnHistoryOwner = userId;
+      }
+      renderReturnReceiptHistory();
+      if (returnHistoryRequest || (force === false && (returnHistoryLoaded || returnHistoryError))) return;
+      returnHistoryError = '';
+      var sequence = ++returnHistorySequence, timer;
+      var timeout = new Promise(function(resolve, reject) {
+        timer = setTimeout(function() { reject(new Error('Waktu tunggu habis. Tekan Refresh untuk mencoba lagi.')); }, 15000);
       });
+      returnHistoryRequest = Promise.race([callBackendApi('getReturnReceipts'), timeout]).then(function(result) {
+        if (sequence !== returnHistorySequence || state.currentUserId !== userId || !state.isAuthenticated) return;
+        if (!result || !result.ok || !Array.isArray(result.receipts)) throw new Error(result && result.error || 'Respons tidak valid.');
+        returnReceiptHistory = result.receipts.slice().reverse();
+        returnHistoryLoaded = true;
+        returnHistoryError = '';
+      }).catch(function(error) {
+        if (sequence !== returnHistorySequence || state.currentUserId !== userId || !state.isAuthenticated) return;
+        returnHistoryError = error.message || 'Periksa koneksi lalu coba lagi.';
+        if (returnHistoryLoaded) showToast('Riwayat Gagal Diperbarui', returnHistoryError, 'error');
+      }).finally(function() {
+        clearTimeout(timer);
+        if (sequence !== returnHistorySequence) return;
+        returnHistoryRequest = null;
+        if (state.currentUserId === userId && state.isAuthenticated && state.activeMenu === 'return-receiving') renderReturnReceiptHistory();
+      });
+      return returnHistoryRequest;
     }
 
     function returnEmailText(receipt) {
@@ -343,6 +388,39 @@
       if (returnReceiptHistory[index]) openReturnEmailPreview(returnReceiptHistory[index]);
     }
 
+    function printReturnHistory(index) {
+      printReturnReceipt(returnReceiptHistory[index]);
+    }
+
+    function printReturnReceipt(receipt) {
+      if (!receipt) {
+        showToast('Cetak Gagal', 'Data penerimaan retur tidak tersedia.', 'error');
+        return;
+      }
+      var rows = receipt.items.map(function(item, index) {
+        return '<tr><td>' + (index + 1) + '</td><td>' + esc(item.sku) + '</td><td>' + esc(item.name) +
+          '</td><td>' + esc(item.sjQty + ' ' + item.uom) + '</td><td>' + esc(item.physicalQty + ' ' + item.uom) +
+          '</td><td>' + esc(item.difference + ' ' + item.uom) + '</td><td>' + esc(item.condition) + '</td></tr>';
+      }).join('');
+      var findings = receipt.status === 'Tidak Sesuai'
+        ? '<div style="border:1.5px solid #0f172a;padding:10px;margin-top:14px;font-size:11px;white-space:pre-wrap;"><strong>Detail Temuan:</strong> ' +
+          esc(receipt.detail) + '<br/><strong>Tindak Lanjut:</strong> ' + esc(receipt.actions.join(', ')) +
+          '<br/><strong>Foto Bukti:</strong> ' + esc(receipt.photos.map(function(photo) { return photo.name; }).join(', ')) + '</div>'
+        : '';
+      var html = docHeaderHtml('PENERIMAAN RETUR', 'No. SJ: ' + receipt.sj) +
+        '<table class="doc-table" style="font-size:11px;margin-bottom:14px;"><tbody>' +
+        '<tr><td style="width:160px;font-weight:700;">Tanggal &amp; Jam Terima</td><td>' + esc(receipt.receivedAt.replace('T', ' ')) + '</td></tr>' +
+        '<tr><td style="font-weight:700;">Gudang Pengirim</td><td>' + esc(receipt.senderName) + '</td></tr>' +
+        '<tr><td style="font-weight:700;">Gudang Penerima</td><td>' + esc(receipt.receiverName) + '</td></tr>' +
+        '<tr><td style="font-weight:700;">Status</td><td>' + esc(receipt.status) + '</td></tr></tbody></table>' +
+        '<table class="doc-table" style="font-size:10px;"><thead><tr><th>No.</th><th>Kode SKU</th><th>Nama Barang</th><th>Qty SJ</th><th>Qty Fisik</th><th>Selisih</th><th>Kondisi</th></tr></thead><tbody>' +
+        rows + '</tbody></table>' + findings +
+        '<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:24px;margin-top:42px;text-align:center;font-size:11px;">' +
+        '<div>Gudang Pengirim<div style="margin-top:46px;border-top:1.5px solid #0f172a;padding-top:4px;">( ........................ )</div></div>' +
+        '<div>Gudang Penerima<div style="margin-top:46px;border-top:1.5px solid #0f172a;padding-top:4px;">' + esc(receipt.createdByName || '( ........................ )') + '</div></div></div>';
+      openPrintModal('Penerimaan Retur ' + receipt.sj, html);
+    }
+
     function openReturnEmailPreview(receipt, justSaved) {
       returnReceiptPreview = receipt;
       var email = returnEmailText(receipt);
@@ -356,7 +434,8 @@
         esc(email.subject) + '" class="w-full px-3 py-2 rounded-xl border" /></label><label class="block font-semibold">Isi Email<textarea id="return-email-body" readonly rows="16" class="w-full px-3 py-2 rounded-xl border">' +
         esc(email.body) + '</textarea></label><div class="flex flex-wrap gap-2"><button type="button" onclick="copyReturnEmail(\'subject\')" class="px-3 py-2 rounded-xl border">Copy Subjek</button>' +
         '<button type="button" onclick="copyReturnEmail(\'body\')" class="px-3 py-2 rounded-xl border">Copy Isi Email</button>' +
-        '<button type="button" onclick="sendReturnEmail()" class="px-3 py-2 rounded-xl bg-blue-700 text-white">Kirim Email</button></div>' +
+        '<button type="button" onclick="sendReturnEmail()" class="px-3 py-2 rounded-xl bg-blue-700 text-white">Kirim Email</button>' +
+        '<button type="button" onclick="printReturnReceipt(returnReceiptPreview)" class="px-3 py-2 rounded-xl border">Cetak / PDF</button></div>' +
         (photos ? '<div><strong>Unduh foto bukti:</strong><div class="flex flex-wrap gap-2 mt-2">' + photos +
           '</div><p class="text-slate-500 mt-1">Lampirkan foto secara manual di aplikasi email.</p></div>' : '') + '</div>');
     }

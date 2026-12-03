@@ -384,6 +384,11 @@ function executeAction_(action, payload, token) {
       const sheet = SpreadsheetApp.openById(getSpreadsheetId_()).getSheetByName('PalletLabelBatches');
       if (sheet && sheet.getLastRow() > 0) return { ok: true, batches: readPalletLabelBatches_(sheet) };
     }
+    if (action === 'getReturnReceipts') {
+      requireReturnAccess_(actor);
+      const sheet = SpreadsheetApp.openById(getSpreadsheetId_()).getSheetByName('ReturnReceipts');
+      return { ok: true, receipts: sheet ? readReturnReceipts_(sheet) : [] };
+    }
     if (action === 'generateSop') return generateSopViaGeminiServer_(payload);
     lock = LockService.getScriptLock();
     if (!lock.tryLock(action === 'savePalletLabelBatch' || action === 'getPalletLabelBatches' || action === 'archivePalletLabelBatch' ? 5000 : 30000)) {
@@ -413,9 +418,6 @@ function executeAction_(action, payload, token) {
         return readMessages;
       case 'getPalletLabelBatches':
         return { ok: true, batches: readPalletLabelBatches_() };
-      case 'getReturnReceipts':
-        requireReturnAccess_(actor);
-        return { ok: true, receipts: readReturnReceipts_() };
       case 'saveReturnReceipt':
         requireReturnAccess_(actor);
         return saveReturnReceipt_(actor, payload);
@@ -487,9 +489,12 @@ function returnReceiptsSheet_() {
   return sheet;
 }
 
-function readReturnReceipts_() {
-  const sheet = returnReceiptsSheet_();
+function readReturnReceipts_(existingSheet) {
+  const sheet = existingSheet || returnReceiptsSheet_();
   const last = sheet.getLastRow();
+  if (last && String(sheet.getRange(1, 1).getValue()) !== 'receiptJson') {
+    throw new Error('Struktur riwayat retur tidak valid.');
+  }
   if (last < 2) return [];
   return sheet.getRange(2, 1, last - 1, 1).getValues().map(function(row) {
     const receipt = JSON.parse(String(row[0]));
