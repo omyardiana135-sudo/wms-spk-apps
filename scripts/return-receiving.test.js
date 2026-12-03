@@ -128,6 +128,75 @@ test('return history tab refreshes without recreating the form or clearing its d
   assert.equal(loads, 1);
 });
 
+test('return save shows progress until the backend succeeds or fails', async () => {
+  for (const outcome of ['success', 'failure']) {
+    let resolveBackend, rejectBackend, calls = 0;
+    const notices = [];
+    const button = {
+      disabled: false, attributes: {}, innerHTML: '', textContent: '',
+      setAttribute(name, value) { this.attributes[name] = value; }
+    };
+    const rowValues = {
+      '.return-sku': { value: 'SKU1' }, '.return-sjqty': { value: '2' },
+      '.return-physical': { value: '2' }, '.return-condition': { value: 'Baik' }
+    };
+    const nodes = {
+      'return-save': button, 'return-fields': { disabled: false },
+      'return-retry-note': { classList: { toggle(name, hidden) { this.hidden = hidden; } } },
+      'return-items': { querySelectorAll() { return [{ querySelector(selector) { return rowValues[selector]; } }]; } },
+      'return-photos': { files: [] }, 'return-sj': { value: 'SJ-1' },
+      'return-date': { value: '2026-12-03T11:30' }, 'return-sender': { value: 'W1' },
+      'return-receiver': { value: 'W2' }
+    };
+    const c = vm.createContext({
+      SESSION_KEY: 'test',
+      state: { currentUserId: 'U1', activeMenu: 'return-receiving' },
+      window: { crypto: { getRandomValues(bytes) { bytes.fill(1); } } }
+    });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, 'app-operations.js'), 'utf8'), c);
+    c.$ = id => nodes[id] || null;
+    c.isGasEnv = () => true;
+    c.showToast = (...args) => notices.push(args);
+    c.renderActiveModule = () => { c.setReturnSaveButtonState(button, false, false); };
+    let preview;
+    c.openReturnEmailPreview = (receipt, justSaved) => { preview = { receipt, justSaved }; };
+    c.callBackendApi = () => {
+      calls++;
+      return new Promise((resolve, reject) => { resolveBackend = resolve; rejectBackend = reject; });
+    };
+    c.saveReturnReceiving({ preventDefault() {} });
+    assert.equal(button.disabled, true);
+    assert.equal(button.attributes['aria-busy'], 'true');
+    assert.match(button.innerHTML, /return-save-spinner.*Sedang menyimpan/);
+    c.saveReturnReceiving({ preventDefault() {} });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls, 1);
+    assert.equal(notices.length, 0);
+    if (outcome === 'success') resolveBackend({ ok: true, receipt: {} });
+    else rejectBackend(new Error('Koneksi terputus'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(button.disabled, false);
+    assert.equal(button.attributes['aria-busy'], 'false');
+    assert.equal(button.textContent, outcome === 'success' ? 'Simpan & Siapkan Email' : 'Coba Simpan Lagi');
+    assert.equal(notices[0][2], outcome === 'success' ? 'success' : 'error');
+    if (outcome === 'success') assert.equal(preview.justSaved, true);
+    else assert.equal(preview, undefined);
+  }
+});
+
+test('only a newly saved return shows a success notice in the email preview', () => {
+  const c = vm.createContext({ SESSION_KEY: 'test' });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, 'app-operations.js'), 'utf8'), c);
+  let html;
+  c.returnEmailText = () => ({ subject: 'Subject', body: 'Body' });
+  c.esc = value => value;
+  c.openCrudModal = (badge, title, content) => { html = content; };
+  c.openReturnEmailPreview({ photos: [] }, true);
+  assert.match(html, /role="status"[^>]*>Retur berhasil disimpan/);
+  c.openReturnEmailPreview({ photos: [] });
+  assert.doesNotMatch(html, /Retur berhasil disimpan/);
+});
+
 test('return operations enforce receiving access and persist independently of stock', () => {
   const { context: c, rows } = backend();
   assert.equal(c.apiCall('getReturnReceipts', {}, 'denied').ok, false);

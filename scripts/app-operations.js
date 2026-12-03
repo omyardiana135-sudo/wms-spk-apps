@@ -82,6 +82,16 @@
     var returnSaveInFlight = false;
     var returnReceiptTab = 'form';
 
+    function setReturnSaveButtonState(button, saving, retry) {
+      button.disabled = saving;
+      button.setAttribute('aria-busy', saving ? 'true' : 'false');
+      if (saving) {
+        button.innerHTML = '<span class="return-save-spinner" aria-hidden="true"></span>Sedang menyimpan...';
+      } else {
+        button.textContent = retry ? 'Coba Simpan Lagi' : 'Simpan & Siapkan Email';
+      }
+    }
+
     function returnWarehouseOptions() {
       return '<option value="" disabled selected>Pilih gudang...</option>' +
         state.warehouseCategories.filter(function(w) { return !w.archivedAt; }).map(function(w) {
@@ -131,14 +141,12 @@
         '<button type="button" onclick="loadReturnReceiptHistory()" class="px-3 py-2 rounded-xl border">Refresh</button></div><div id="return-history" class="mt-3 text-slate-600">Memuat riwayat...</div></div></div>';
       if (returnPendingRequest || returnSaveInFlight) {
         $('return-fields').disabled = true;
-        $('return-retry-note').classList.remove('hidden');
+        setReturnSaveButtonState($('return-save'), returnSaveInFlight, Boolean(returnPendingRequest));
+        $('return-retry-note').classList.toggle('hidden', returnSaveInFlight);
         if (returnPendingOwner !== state.currentUserId) {
           $('return-save').disabled = true;
+          $('return-retry-note').classList.remove('hidden');
           $('return-retry-note').textContent = 'Ada penyimpanan retur dari akun lain yang belum dipastikan. Login kembali dengan akun tersebut untuk mencoba ulang.';
-        } else if (returnSaveInFlight) {
-          $('return-save').disabled = true;
-        } else {
-          $('return-save').textContent = 'Coba Simpan Lagi';
         }
       }
       switchReturnReceiptTab(returnReceiptTab);
@@ -256,6 +264,7 @@
       returnPendingOwner = state.currentUserId;
       returnSaveInFlight = true;
       fields.disabled = true;
+      setReturnSaveButtonState(button, true, false);
       prepare.then(function(request) {
         returnPendingRequest = request;
         return callBackendApi('saveReturnReceipt', request).then(function(result) {
@@ -274,17 +283,17 @@
           showToast('Retur Disimpan', 'Catatan retur tersimpan. Periksa dan salin format email.', 'success');
           if (state.currentUserId === owner && state.activeMenu === 'return-receiving') {
             renderActiveModule();
-            openReturnEmailPreview(result.receipt);
+            openReturnEmailPreview(result.receipt, true);
           }
         });
       }).catch(function(error) {
         returnSaveInFlight = false;
         var currentButton = $('return-save'), currentFields = $('return-fields'), note = $('return-retry-note');
         if (currentButton && currentFields && note) {
+          setReturnSaveButtonState(currentButton, false, Boolean(returnPendingRequest));
           currentButton.disabled = Boolean(returnPendingRequest && returnPendingOwner !== state.currentUserId);
           currentFields.disabled = Boolean(returnPendingRequest);
           note.classList.toggle('hidden', !returnPendingRequest);
-          if (returnPendingRequest && returnPendingOwner === state.currentUserId) currentButton.textContent = 'Coba Simpan Lagi';
         }
         showToast('Retur Belum Terkonfirmasi', error.message || 'Periksa koneksi lalu coba lagi.', 'error');
       });
@@ -334,14 +343,16 @@
       if (returnReceiptHistory[index]) openReturnEmailPreview(returnReceiptHistory[index]);
     }
 
-    function openReturnEmailPreview(receipt) {
+    function openReturnEmailPreview(receipt, justSaved) {
       returnReceiptPreview = receipt;
       var email = returnEmailText(receipt);
       var photos = receipt.photos.map(function(photo, index) {
         return '<button type="button" onclick="downloadReturnEvidence(' + index + ')" class="px-3 py-2 rounded-xl border">' + esc(photo.name) + '</button>';
       }).join(' ');
       openCrudModal('KONFIRMASI RETUR', 'Format Email Konfirmasi Penerimaan Retur',
-        '<div class="space-y-3 text-xs"><label class="block font-semibold">Subjek Email<input id="return-email-subject" readonly value="' +
+        '<div class="space-y-3 text-xs">' +
+        (justSaved ? '<div role="status" class="rounded-xl border border-emerald-300 bg-emerald-50 p-3 font-semibold text-emerald-800">Retur berhasil disimpan.</div>' : '') +
+        '<label class="block font-semibold">Subjek Email<input id="return-email-subject" readonly value="' +
         esc(email.subject) + '" class="w-full px-3 py-2 rounded-xl border" /></label><label class="block font-semibold">Isi Email<textarea id="return-email-body" readonly rows="16" class="w-full px-3 py-2 rounded-xl border">' +
         esc(email.body) + '</textarea></label><div class="flex flex-wrap gap-2"><button type="button" onclick="copyReturnEmail(\'subject\')" class="px-3 py-2 rounded-xl border">Copy Subjek</button>' +
         '<button type="button" onclick="copyReturnEmail(\'body\')" class="px-3 py-2 rounded-xl border">Copy Isi Email</button>' +
