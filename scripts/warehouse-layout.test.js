@@ -153,8 +153,10 @@ test('editor bridge accepts only its own frame and authorized layout operations'
   const frameWindow = { postMessage(message) { messages.push(message); } };
   const frame = { contentWindow: frameWindow, dataset: {} };
   const state = { isAuthenticated: true, activeMenu: 'warehouse-layout', currentUserId: 'editor' };
+  let toggles = 0;
   const context = vm.createContext({
     $: () => frame, state, getUser: () => ({}), canAccessMenu: () => true,
+    toggleWarehouseLayoutExpanded() { toggles++; },
     callBackendApi(action, payload) { calls.push({ action, payload }); return Promise.resolve({ ok: true }); }
   });
   vm.runInContext(listener, context);
@@ -162,7 +164,11 @@ test('editor bridge accepts only its own frame and authorized layout operations'
   const request = { channel: 'wms-layout-request', id: 1, action: 'getWarehouseLayouts', payload: {} };
   handler({ source: {}, data: request });
   handler({ source: frameWindow, data: { ...request, action: 'syncFullState' } });
+  handler({ source: {}, data: { channel: 'wms-layout-toggle-expanded' } });
   assert.equal(calls.length, 0);
+  assert.equal(toggles, 0);
+  handler({ source: frameWindow, data: { channel: 'wms-layout-toggle-expanded' } });
+  assert.equal(toggles, 1);
   handler({ source: frameWindow, data: request });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls.length, 1);
@@ -170,6 +176,8 @@ test('editor bridge accepts only its own frame and authorized layout operations'
   handler({ source: frameWindow, data: { channel: 'wms-layout-dirty', dirty: true } });
   assert.equal(frame.dataset.dirty, 'true');
   state.isAuthenticated = false;
+  handler({ source: frameWindow, data: { channel: 'wms-layout-toggle-expanded' } });
+  assert.equal(toggles, 1);
   handler({ source: frameWindow, data: request });
   assert.match(messages[1].error, /Akses layout/);
   assert.equal(calls.length, 1);
@@ -183,19 +191,18 @@ test('expanded layout toggles without replacing the editor or clearing its draft
     if (classes.has(name)) { classes.delete(name); return false; }
     classes.add(name); return true;
   } } };
-  const frame = { dataset: { dirty: 'true' } };
-  const button = { textContent: '', setAttribute(name, value) { this[name] = value; } };
-  const nodes = { 'warehouse-layout-container': container, 'warehouse-layout-expand': button,
-    'warehouse-layout-frame': frame };
+  const messages = [];
+  const frame = { dataset: { dirty: 'true' }, contentWindow: { postMessage(message) { messages.push(message); } } };
+  const nodes = { 'warehouse-layout-container': container, 'warehouse-layout-frame': frame };
   const context = vm.createContext({ $: id => nodes[id] });
   vm.runInContext(toggle, context);
   context.toggleWarehouseLayoutExpanded();
   assert.equal(classes.has('expanded'), true);
-  assert.equal(button['aria-pressed'], 'true');
-  assert.equal(button.textContent, 'Tutup Layar Luas');
+  assert.equal(messages[0].channel, 'wms-layout-expanded');
+  assert.equal(messages[0].expanded, true);
   context.toggleWarehouseLayoutExpanded();
   assert.equal(classes.has('expanded'), false);
-  assert.equal(button['aria-pressed'], 'false');
+  assert.equal(messages[1].expanded, false);
   assert.equal(nodes['warehouse-layout-frame'], frame);
   assert.equal(frame.dataset.dirty, 'true');
 });

@@ -84,6 +84,12 @@
         frame.dataset.dirty = String(message.dirty);
         return;
       }
+      if (frame && event.source === frame.contentWindow && message &&
+          message.channel === 'wms-layout-toggle-expanded' && state.isAuthenticated &&
+          state.activeMenu === 'warehouse-layout' && canAccessMenu(getUser(), 'warehouse-layout')) {
+        toggleWarehouseLayoutExpanded();
+        return;
+      }
       if (!frame || event.source !== frame.contentWindow || !message ||
           message.channel !== 'wms-layout-request' || !Number.isSafeInteger(message.id) ||
           ['getWarehouseLayouts', 'getWarehouseLayout', 'saveWarehouseLayout', 'deleteWarehouseLayout'].indexOf(message.action) === -1) return;
@@ -106,11 +112,10 @@
     var warehouseLayoutBridgeInstalled = false;
     function toggleWarehouseLayoutExpanded() {
       var container = $('warehouse-layout-container');
-      var button = $('warehouse-layout-expand');
-      if (!container || !button) return;
+      var frame = $('warehouse-layout-frame');
+      if (!container || !frame) return;
       var expanded = container.classList.toggle('expanded');
-      button.textContent = expanded ? 'Tutup Layar Luas' : 'Layar Luas';
-      button.setAttribute('aria-pressed', String(expanded));
+      frame.contentWindow.postMessage({ channel: 'wms-layout-expanded', expanded: expanded }, '*');
     }
 
     function renderWarehouseLayout(c) {
@@ -132,16 +137,6 @@
       var container = document.createElement('div');
       container.id = 'warehouse-layout-container';
       container.className = 'warehouse-layout-container';
-      var toolbar = document.createElement('div');
-      toolbar.className = 'warehouse-layout-toolbar';
-      var button = document.createElement('button');
-      button.id = 'warehouse-layout-expand';
-      button.type = 'button';
-      button.className = 'px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-semibold';
-      button.textContent = 'Layar Luas';
-      button.setAttribute('aria-pressed', 'false');
-      button.addEventListener('click', toggleWarehouseLayoutExpanded);
-      toolbar.appendChild(button);
       var frame = document.createElement('iframe');
       frame.id = 'warehouse-layout-frame';
       frame.dataset.owner = String(state.currentUserId);
@@ -150,7 +145,6 @@
       frame.className = 'w-full border rounded-xl bg-white';
       frame.setAttribute('sandbox', 'allow-scripts allow-downloads allow-modals');
       frame.srcdoc = html;
-      container.appendChild(toolbar);
       container.appendChild(frame);
       c.appendChild(container);
     }

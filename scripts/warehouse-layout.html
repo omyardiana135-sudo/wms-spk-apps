@@ -129,6 +129,9 @@
         
         <!-- Tombol Header Dashboard -->
         <div id="headerDashboardTools" class="flex gap-2.5 items-center flex-wrap">
+            <button type="button" data-layout-expand onclick="requestExpandedLayout()" aria-pressed="false" class="hidden bg-blue-700 text-white px-3 py-2 rounded-lg text-xs font-semibold hover:bg-blue-800 transition">
+                Layar Luas
+            </button>
             <button onclick="triggerImportJSON()" class="bg-blue-50 text-blue-700 border border-blue-200 px-3.5 py-2 rounded-lg text-xs md:text-sm font-semibold hover:bg-blue-100 transition flex items-center gap-1.5">
                 <i class="fa-solid fa-file-import"></i> Import JSON
             </button>
@@ -182,6 +185,10 @@
             <!-- Print Preview & PDF -->
             <button onclick="bukaPrintPreview()" class="bg-blue-600 text-white px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-blue-700 transition shadow-xs flex items-center gap-1.5">
                 <i class="fa-solid fa-print"></i> Preview &amp; Print
+            </button>
+
+            <button type="button" data-layout-expand onclick="requestExpandedLayout()" aria-pressed="false" class="hidden bg-blue-700 text-white px-3 py-2 rounded-lg text-xs font-semibold hover:bg-blue-800 transition">
+                Layar Luas
             </button>
 
             <button onclick="simpanLayout()" class="bg-brand-dark text-white px-4 py-2 rounded-lg text-xs font-semibold hover:bg-black transition shadow flex items-center gap-1.5">
@@ -1470,11 +1477,23 @@
         const isGasEnvironment = () => (typeof google !== 'undefined' && google.script && google.script.run);
         const LOCAL_STORAGE_KEY = 'wms_layout_3d_prototype_layouts_v1';
 
+        function requestExpandedLayout() {
+            if (window.parent !== window) window.parent.postMessage({ channel: 'wms-layout-toggle-expanded' }, '*');
+        }
+
         if (window.parent !== window) {
             const pendingRequests = new Map();
             let nextRequestId = 0;
             window.addEventListener('message', event => {
-                if (event.source !== window.parent || !event.data || event.data.channel !== 'wms-layout-response') return;
+                if (event.source !== window.parent || !event.data) return;
+                if (event.data.channel === 'wms-layout-expanded' && typeof event.data.expanded === 'boolean') {
+                    document.querySelectorAll('[data-layout-expand]').forEach(button => {
+                        button.textContent = event.data.expanded ? 'Tutup Layar Luas' : 'Layar Luas';
+                        button.setAttribute('aria-pressed', String(event.data.expanded));
+                    });
+                    return;
+                }
+                if (event.data.channel !== 'wms-layout-response') return;
                 const pending = pendingRequests.get(event.data.id);
                 if (!pending) return;
                 pendingRequests.delete(event.data.id);
@@ -1818,8 +1837,10 @@
         document.addEventListener("DOMContentLoaded", () => {
             new ResizeObserver(resizeWarehouseCanvas).observe(document.getElementById('canvasWrapper'));
             if (window.warehouseLayoutCallApi) {
-                document.getElementById('prototypeWarning').textContent =
-                    'LAYOUT BERSAMA: model 3D dan indikator K3 hanya ilustrasi, bukan audit keselamatan.';
+                document.getElementById('prototypeWarning').classList.add('hidden');
+                document.getElementById('pageSubtitle').textContent =
+                    'Layout bersama. Model 3D dan indikator K3 hanya ilustrasi, bukan audit keselamatan.';
+                document.querySelectorAll('[data-layout-expand]').forEach(button => button.classList.remove('hidden'));
             }
             const catalog = document.getElementById('assetCatalog');
             Object.entries(ASSET_CATALOG).forEach(([type, asset]) => {

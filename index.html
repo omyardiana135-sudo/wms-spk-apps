@@ -24,13 +24,11 @@
     body { font-family: 'DM Sans', 'Inter', system-ui, sans-serif; background: #f1f5f9; color: #0f172a; margin: 0; }
     .font-mono-code { font-family: 'JetBrains Mono', monospace; }
     .hidden { display: none !important; }
-    .warehouse-layout-container { display: flex; flex-direction: column; gap: 8px; }
-    .warehouse-layout-toolbar { display: flex; justify-content: flex-end; }
+    .warehouse-layout-container { display: flex; flex-direction: column; }
     .warehouse-layout-container iframe { height: calc(100vh - 8rem); min-height: 650px; }
     .warehouse-layout-container.expanded {
-      position: fixed; inset: 0; z-index: 100; gap: 0; background: #fff;
+      position: fixed; inset: 0; z-index: 100; background: #fff;
     }
-    .warehouse-layout-container.expanded .warehouse-layout-toolbar { padding: 6px 12px; }
     .warehouse-layout-container.expanded iframe {
       flex: 1; height: auto; min-height: 0; border-radius: 0;
     }
