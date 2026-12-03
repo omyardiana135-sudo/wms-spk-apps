@@ -28,6 +28,7 @@
           case 'pallet-label': renderPalletLabel(c); break;
           case 'rack-scanner': renderRackScanner(c); break;
           case 'occupancy': renderOccupancy(c); break;
+          case 'warehouse-layout': renderWarehouseLayout(c); break;
           case 'dock': renderDock(c); break;
           case 'picking-list': renderPickingList(c); break;
           case 'outbound': renderOutbound(c); break;
@@ -73,6 +74,63 @@
           }
         }
       }
+    }
+
+    function handleWarehouseLayoutMessage(event) {
+      var frame = $('warehouse-layout-frame');
+      var message = event.data;
+      if (frame && event.source === frame.contentWindow && message &&
+          message.channel === 'wms-layout-dirty' && typeof message.dirty === 'boolean') {
+        frame.dataset.dirty = String(message.dirty);
+        return;
+      }
+      if (!frame || event.source !== frame.contentWindow || !message ||
+          message.channel !== 'wms-layout-request' || !Number.isSafeInteger(message.id) ||
+          ['getWarehouseLayouts', 'getWarehouseLayout', 'saveWarehouseLayout', 'deleteWarehouseLayout'].indexOf(message.action) === -1) return;
+      if (!state.isAuthenticated || state.activeMenu !== 'warehouse-layout' || !canAccessMenu(getUser(), 'warehouse-layout')) {
+        event.source.postMessage({ channel: 'wms-layout-response', id: message.id, error: 'Akses layout tidak tersedia.' }, '*');
+        return;
+      }
+      var userId = state.currentUserId;
+      callBackendApi(message.action, message.payload).then(function(result) {
+        if (!state.isAuthenticated || state.currentUserId !== userId || state.activeMenu !== 'warehouse-layout' ||
+            !canAccessMenu(getUser(), 'warehouse-layout') || $('warehouse-layout-frame') !== frame) return;
+        event.source.postMessage({ channel: 'wms-layout-response', id: message.id, result: result }, '*');
+      }, function(error) {
+        if ($('warehouse-layout-frame') === frame) {
+          event.source.postMessage({ channel: 'wms-layout-response', id: message.id, error: error.message }, '*');
+        }
+      });
+    }
+
+    var warehouseLayoutBridgeInstalled = false;
+    function renderWarehouseLayout(c) {
+      if (!warehouseLayoutBridgeInstalled) {
+        window.addEventListener('message', handleWarehouseLayoutMessage);
+        warehouseLayoutBridgeInstalled = true;
+      }
+      var existing = $('warehouse-layout-frame');
+      if (existing && c.contains(existing) && existing.dataset.owner === String(state.currentUserId)) return;
+      var source = $('warehouse-layout-source');
+      if (!source || !source.textContent.trim()) {
+        c.innerHTML = et('div', 'p-6 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-800',
+          'Editor layout hanya tersedia pada build Apps Script.');
+        return;
+      }
+      var html = JSON.parse(source.textContent);
+      if (typeof html !== 'string') throw new Error('Sumber editor layout tidak valid.');
+      c.innerHTML = '';
+      var frame = document.createElement('iframe');
+      frame.id = 'warehouse-layout-frame';
+      frame.dataset.owner = String(state.currentUserId);
+      frame.dataset.dirty = 'false';
+      frame.title = 'Editor layout gudang 2D dan 3D';
+      frame.className = 'w-full border rounded-xl bg-white';
+      frame.style.height = 'calc(100vh - 8rem)';
+      frame.style.minHeight = '650px';
+      frame.setAttribute('sandbox', 'allow-scripts allow-downloads allow-modals');
+      frame.srcdoc = html;
+      c.appendChild(frame);
     }
 
     var returnReceiptHistory = [];

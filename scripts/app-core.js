@@ -59,6 +59,7 @@
       { id: 'pallet-label', code: 'MOD-27', label: 'Label Pallet', desc: 'Cetak label pallet A4 dengan nomor berurutan dan QR informasi SKU.' },
       { id: 'rack-scanner', code: 'MOD-24', label: 'Scan Rak', desc: 'Pindai label rak melalui kamera atau scanner untuk melihat isi stok dan membuka proses terkait.' },
       { id: 'occupancy', code: 'MOD-02', label: 'Okupansi', desc: 'Visualisasi okupansi rak dan pallet, estimasi kapasitas, serta kalkulator luas gudang dengan cetak PDF.' },
+      { id: 'warehouse-layout', code: 'MOD-29', label: 'Layout Gudang 3D', desc: 'Desain dan simpan layout gudang bersama dalam tampilan 2D dan 3D.' },
       { id: 'dock', code: 'MOD-05', label: 'Bongkar Muat', desc: 'Antrean truk dengan beberapa SKU per aktivitas, UoM dari Master SKU, PIC, dan TAT.' },
       { id: 'picking-list', code: 'MOD-18', label: 'Picking', desc: 'Cetak Picking List berurutan lokasi rak & FEFO oleh Admin Gudang sebelum barang dimuat.' },
       { id: 'outbound', code: 'MOD-07', label: 'Surat Jalan', desc: 'Pembuatan DO & Surat Jalan Multi-SKU langsung pada halaman penuh (tanpa pop-up) & Gate-Out.' },
@@ -90,6 +91,7 @@
       'pallet-label': 'Pallet Label',
       'rack-scanner': 'Rack Scan',
       occupancy: 'Occupancy',
+      'warehouse-layout': 'Warehouse Layout 3D',
       dock: 'Loading Dock',
       'picking-list': 'Picking',
       outbound: 'Delivery Order',
@@ -126,6 +128,7 @@
         'pallet-label': 'barcode',
         'rack-scanner': 'scanner',
         occupancy: 'occupancy',
+        'warehouse-layout': 'warehouse',
         dock: 'dock',
         'picking-list': 'picking',
         outbound: 'outbound',
@@ -161,7 +164,7 @@
     }
 
     function getMenuCategory(menuId) {
-      if (['dashboard', 'occupancy', 'reports', 'stock-mutation', 'locations'].indexOf(menuId) !== -1) return 'Dashboard & Laporan';
+      if (['dashboard', 'occupancy', 'warehouse-layout', 'reports', 'stock-mutation', 'locations'].indexOf(menuId) !== -1) return 'Dashboard & Laporan';
       if (['inbound-supplier', 'return-receiving', 'dock', 'inventory', 'opening-stock', 'rack-barcode', 'pallet-label', 'rack-scanner', 'stock-adjustment', 'stock-opname', 'cycle-count', 'wh-transfer'].indexOf(menuId) !== -1) return 'Operasional Gudang';
       if (['picking-list', 'outbound', 'delivery-tracking'].indexOf(menuId) !== -1) return 'Pengiriman & Surat Jalan';
       if (['employees', 'assets', 'vendor-evaluation', 'master-config', 'master-db', 'account', 'logs', 'sop-manager'].indexOf(menuId) !== -1) return 'Master Data & Sistem';
@@ -1520,6 +1523,7 @@
     }
 
     function logoutUser(skipBackend) {
+      if (skipBackend !== true && !confirmLeaveWarehouseLayout()) return;
       var u = getUser();
       if (u) addLog('Auth', 'LOGOUT', 'User ' + u.name + ' logout.');
       if (isGasEnv()) {
@@ -1560,6 +1564,7 @@
         showToast('Akses Ditolak', 'System Log hanya dapat dibuka oleh Super Admin.', 'error');
         return;
       }
+      if (id !== state.activeMenu && !confirmLeaveWarehouseLayout()) return;
       state.activeMenu = id;
       if (id === 'outbound' && !state.preserveOutboundView) state.outboundView = 'list';
       state.preserveOutboundView = false;
@@ -1570,6 +1575,20 @@
       }
       renderApp();
     }
+
+    function confirmLeaveWarehouseLayout() {
+      var frame = $('warehouse-layout-frame');
+      return !frame || frame.dataset.dirty !== 'true' ||
+        window.confirm('Perubahan layout belum disimpan. Tinggalkan editor?');
+    }
+
+    window.addEventListener('beforeunload', function(event) {
+      var frame = $('warehouse-layout-frame');
+      if (frame && frame.dataset.dirty === 'true') {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    });
 
     function toggleNotifDropdown() {
       if (!getUser()) return;
@@ -2032,6 +2051,8 @@
       }
       if (!state.isAuthenticated || !state.currentUserId) {
         closeTeamChat();
+        var oldLayoutFrame = $('warehouse-layout-frame');
+        if (oldLayoutFrame) oldLayoutFrame.remove();
         $('login-screen').classList.remove('hidden');
         $('app-shell').classList.add('hidden');
         return;

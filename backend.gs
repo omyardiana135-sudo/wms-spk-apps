@@ -113,6 +113,7 @@ const DB_SCHEMA = {
   ],
   ReturnReceipts: ['receiptJson'],
   PalletLabelBatches: ['batchJson'],
+  WarehouseLayouts: ['layoutJson'],
   TeamMessages: ['id', 'senderId', 'senderName', 'text', 'time', 'readByJson'], Notifications: [
     'id', 'targetRolesJson', 'title', 'message', 'menu',
     'time', 'read', 'severity'
@@ -424,6 +425,29 @@ function executeAction_(action, payload, token) {
       case 'getReturnEvidence':
         requireReturnAccess_(actor);
         return getReturnEvidence_(payload);
+      case 'getWarehouseLayouts':
+        requireWarehouseLayoutAccess_(actor);
+        const layoutSheet = SpreadsheetApp.openById(getSpreadsheetId_()).getSheetByName('WarehouseLayouts');
+        return { ok: true, layouts: layoutSheet ? readWarehouseLayouts_(layoutSheet).map(function(layout) {
+          return { id: layout.id, name: layout.name, width: layout.width, depth: layout.depth,
+            revision: layout.revision, updatedAt: layout.updatedAt, updatedBy: layout.updatedBy };
+        }) : [] };
+      case 'getWarehouseLayout':
+        requireWarehouseLayoutAccess_(actor);
+        const existingLayoutSheet = SpreadsheetApp.openById(getSpreadsheetId_()).getSheetByName('WarehouseLayouts');
+        const matches = existingLayoutSheet ? readWarehouseLayouts_(existingLayoutSheet).filter(function(layout) { return layout.id === payload.id; }) : [];
+        if (matches.length !== 1) throw new Error('Layout tidak ditemukan atau tidak unik.');
+        return { ok: true, layout: matches[0] };
+      case 'saveWarehouseLayout':
+        requireWarehouseLayoutAccess_(actor);
+        const savedLayout = saveWarehouseLayout_(payload, actor);
+        SpreadsheetApp.flush();
+        return { ok: true, layout: savedLayout };
+      case 'deleteWarehouseLayout':
+        requireWarehouseLayoutAccess_(actor);
+        deleteWarehouseLayout_(payload);
+        SpreadsheetApp.flush();
+        return { ok: true };
       case 'savePalletLabelBatch':
         const labelBatch = savePalletLabelBatch_(payload);
         SpreadsheetApp.flush();
@@ -460,6 +484,123 @@ function executeAction_(action, payload, token) {
   } finally {
     if (locked) lock.releaseLock();
   }
+}
+
+function requireWarehouseLayoutAccess_(actor) {
+  if (!actor || (actor.role !== 'SUPER_ADMIN' &&
+      (!Array.isArray(actor.accessMenuIds) || actor.accessMenuIds.indexOf('warehouse-layout') === -1))) {
+    throw new Error('Akses menu Layout Gudang diperlukan.');
+  }
+}
+
+function warehouseLayoutSheet_() {
+  const ss = SpreadsheetApp.openById(getSpreadsheetId_());
+  let sheet = ss.getSheetByName('WarehouseLayouts');
+  if (!sheet) sheet = ss.insertSheet('WarehouseLayouts');
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1).setValue('layoutJson');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function readWarehouseLayouts_(sheet) {
+  const last = sheet.getLastRow();
+  if (!last) return [];
+  if (String(sheet.getRange(1, 1).getValue()) !== 'layoutJson') throw new Error('Struktur sheet layout tidak valid.');
+  if (last < 2) return [];
+  return sheet.getRange(2, 1, last - 1, 1).getValues().map(function(row) {
+    const layout = JSON.parse(String(row[0]));
+    if (!layout || !layout.id || !Number.isInteger(layout.revision) || !Array.isArray(layout.objects)) {
+      throw new Error('Data layout tidak valid. Hubungi administrator.');
+    }
+    return layout;
+  });
+}
+
+function validateWarehouseLayoutObjects_(objects) {
+  const allowedTypes = [
+    'Rak', 'Pallet', 'Pilar', 'Garis', 'Marka_Kuning', 'Marka_Putih', 'Slot_Pallet',
+    'Jalur_Dinamis', 'Pintu_Dinamis', 'Exit_Dinamis', 'Loading_Dinamis', 'Staging_Dinamis',
+    'Pedestrian_Dinamis', 'Karantina_Dinamis', 'MHE_Dinamis', 'QC_Dinamis',
+    'Panah_Dinamis', 'APAR', 'Hydrant', 'Zona_Dinamis', 'Teks',
+    'Tiang_Besi', 'Meja_Kantor', 'Kursi_Kantor', 'Pintu_Toilet', 'Loker', 'Forklift',
+    'Orang', 'Atap', 'Gerbang', 'Poster_APD', 'Poster_Evakuasi', 'Poster_Forklift',
+    'Poster_Kebersihan', 'Wastafel', 'Kran', 'Selang', 'Handpallet', 'TV', 'CCTV',
+    'Monitor', 'Meja_Meeting', 'Lemari', 'Printer', 'Tempat_Sampah', 'Toilet'
+  ];
+  const allowedFields = ['tipe', 'left', 'top', 'scaleX', 'scaleY', 'angle',
+    'meter_p', 'meter_l', 'blok', 'level', 'zona', 'isLocked'];
+  objects.forEach(function(object) {
+    if (!object || typeof object !== 'object' || Array.isArray(object) ||
+        Object.keys(object).some(function(key) { return allowedFields.indexOf(key) === -1; }) ||
+        typeof object.tipe !== 'string' || allowedTypes.indexOf(object.tipe) === -1 ||
+        !Number.isFinite(object.left) || Math.abs(object.left) > 1000000 ||
+        !Number.isFinite(object.top) || Math.abs(object.top) > 1000000 ||
+        !Number.isFinite(object.scaleX) || object.scaleX <= 0 || object.scaleX > 10000 ||
+        !Number.isFinite(object.scaleY) || object.scaleY <= 0 || object.scaleY > 10000 ||
+        !Number.isFinite(object.angle) || Math.abs(object.angle) > 1000000 ||
+        !Number.isFinite(object.meter_p) || !Number.isFinite(object.meter_l) ||
+        (object.tipe === 'Teks' ? object.meter_p < 0 || object.meter_l < 0 :
+          object.meter_p <= 0 || object.meter_l <= 0) ||
+        object.meter_p * object.scaleX > 10000 || object.meter_l * object.scaleY > 10000 ||
+        typeof object.blok !== 'string' || object.blok.length > 500 ||
+        (typeof object.level !== 'string' && typeof object.level !== 'number') ||
+        (typeof object.level === 'number' && !Number.isFinite(object.level)) ||
+        String(object.level).length > 20 ||
+        typeof object.zona !== 'string' || object.zona.length > 20 ||
+        typeof object.isLocked !== 'boolean') {
+      throw new Error('Elemen layout tidak valid. Periksa tipe, posisi, ukuran, dan label.');
+    }
+  });
+}
+
+// The caller authenticates the user and holds the script lock.
+function saveWarehouseLayout_(payload, actor) {
+  const input = payload && payload.layout;
+  if (!input || typeof input !== 'object' || !/^LAY-[A-Za-z0-9-]{1,100}$/.test(String(input.id || '')) ||
+      typeof input.name !== 'string' || !input.name.trim() || input.name.length > 120 ||
+      (input.company != null && (typeof input.company !== 'string' || input.company.length > 120)) ||
+      (input.pic != null && (typeof input.pic !== 'string' || input.pic.length > 120)) ||
+      !Number.isFinite(input.width) || input.width < 1 || input.width > 300 ||
+      !Number.isFinite(input.depth) || input.depth < 1 || input.depth > 300 ||
+      !Number.isInteger(input.revision) || input.revision < 0 ||
+      !Array.isArray(input.objects) || input.objects.length > 500) {
+    throw new Error('Data layout tidak valid.');
+  }
+  validateWarehouseLayoutObjects_(input.objects);
+  const layout = {
+    id: input.id, name: input.name.trim(), company: input.company || '', pic: input.pic || '',
+    width: input.width, depth: input.depth,
+    objects: input.objects, revision: input.revision + 1,
+    updatedAt: new Date().toISOString(), updatedBy: String(actor.id)
+  };
+  const serialized = JSON.stringify(layout);
+  if (serialized.length > 45000) throw new Error('Layout terlalu besar untuk disimpan. Kurangi jumlah objek.');
+  const sheet = warehouseLayoutSheet_();
+  const layouts = readWarehouseLayouts_(sheet);
+  const matches = layouts.filter(function(layout) { return layout.id === input.id; });
+  if (matches.length > 1) throw new Error('ID layout tidak unik.');
+  const current = matches[0];
+  if ((current && input.revision !== current.revision) || (!current && input.revision !== 0)) {
+    throw new Error('Layout sudah berubah di perangkat lain. Muat ulang sebelum menyimpan.');
+  }
+  if (current) sheet.getRange(layouts.indexOf(current) + 2, 1).setValue(serialized);
+  else sheet.appendRow([serialized]);
+  return layout;
+}
+
+// The caller authenticates the user and holds the script lock.
+function deleteWarehouseLayout_(payload) {
+  if (!payload || typeof payload.id !== 'string' || !Number.isInteger(payload.revision) || payload.revision < 1) {
+    throw new Error('Permintaan hapus layout tidak valid.');
+  }
+  const sheet = warehouseLayoutSheet_();
+  const layouts = readWarehouseLayouts_(sheet);
+  const matches = layouts.filter(function(layout) { return layout.id === payload.id; });
+  if (matches.length !== 1) throw new Error('Layout tidak ditemukan atau tidak unik.');
+  if (matches[0].revision !== payload.revision) throw new Error('Layout sudah berubah di perangkat lain. Muat ulang sebelum menghapus.');
+  sheet.deleteRow(layouts.indexOf(matches[0]) + 2);
 }
 
 function requireReturnAccess_(actor) {

@@ -11,6 +11,13 @@ const scripts = [
 ];
 
 let html = fs.readFileSync(indexPath, 'utf8');
+const layoutTag = '<script id="warehouse-layout-source" type="application/json"></script>';
+if (html.split(layoutTag).length !== 2) throw new Error('Expected exactly one warehouse layout source placeholder');
+const layout = fs.readFileSync(path.join(root, 'scripts', 'warehouse-layout.html'), 'utf8');
+html = html.replace(layoutTag, function() {
+  return '<script id="warehouse-layout-source" type="application/json">' +
+    JSON.stringify(layout).replace(/</g, '\\u003c') + '</script>';
+});
 scripts.forEach(function(entry) {
   const tag = '<script src="' + entry[0] + '"></script>';
   const source = fs.readFileSync(path.join(root, entry[1]), 'utf8');

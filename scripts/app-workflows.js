@@ -4646,6 +4646,10 @@
       var menuId = routeMatch[1];
       if (!MENUS.some(function(m) { return m.id === menuId; })) return;
       if (!canAccessMenu(getUser(), menuId)) return;
+      if (menuId !== state.activeMenu && !confirmLeaveWarehouseLayout()) {
+        history.replaceState({ menu: state.activeMenu }, '', '#menu=' + state.activeMenu);
+        return;
+      }
       state.activeMenu = menuId;
       toggleSidebar(false);
       renderApp();
