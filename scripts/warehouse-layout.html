@@ -159,6 +159,10 @@
                 </button>
             </div>
 
+            <button type="button" onclick="bukaAsistenAnalisa()" class="bg-indigo-50 text-indigo-800 border border-indigo-200 px-3 py-2 rounded-lg text-xs font-semibold hover:bg-indigo-100 transition flex items-center gap-1.5" title="Analisa layout otomatis">
+                <i class="fa-solid fa-wand-magic-sparkles"></i> Analisa AI
+            </button>
+
             <!-- Toggle Mode Edit / Lihat -->
             <button id="btnToggleModeBaca" onclick="toggleModeBaca()" class="bg-amber-50 text-amber-800 border border-amber-200 px-3 py-2 rounded-lg text-xs font-semibold hover:bg-amber-100 transition flex items-center gap-1.5" title="Kunci seluruh denah agar aman saat dilihat di lapangan">
                 <i class="fa-solid fa-pen-to-square"></i> Mode Edit
@@ -702,6 +706,7 @@
                             <thead>
                                 <tr class="bg-slate-800 text-white uppercase text-[10px] tracking-wider">
                                     <th class="py-2 px-2.5 text-center w-10">No</th>
+                                    <th class="py-2 px-2.5 text-center">Model 3D</th>
                                     <th class="py-2 px-2.5">Tipe Elemen</th>
                                     <th class="py-2 px-2.5">Kode Blok / Label</th>
                                     <th class="py-2 px-2.5">Zonasi / Detail</th>
@@ -811,8 +816,65 @@
             Lemari: { label: 'Lemari arsip', p: 0.9, l: 0.45 },
             Printer: { label: 'Printer', p: 0.5, l: 0.45 },
             Tempat_Sampah: { label: 'Tempat sampah', p: 0.4, l: 0.4 },
-            Toilet: { label: 'Kloset', p: 0.7, l: 0.4 }
+            Toilet: { label: 'Kloset', p: 0.7, l: 0.4 },
+            Mobil_CDD: { label: 'Mobil box CDD', p: 6.5, l: 2.1 },
+            Mobil_Bak: { label: 'Mobil bak (pickup)', p: 4.5, l: 1.7 },
+            Truk_Engkel: { label: 'Truk engkel bak', p: 5.5, l: 2 },
+            Truk_Fuso: { label: 'Truk Fuso box', p: 8, l: 2.4 },
+            Truk_Tronton: { label: 'Truk tronton', p: 10.5, l: 2.5 },
+            Truk_Trailer: { label: 'Trailer kontainer 40ft', p: 13.5, l: 2.5 },
+            Motor: { label: 'Motor', p: 1.9, l: 0.7 },
+            Kipas_Angin: { label: 'Kipas angin', p: 0.5, l: 0.5 },
+            Exhaust_Hexos: { label: 'Exhaust fan (hexos)', p: 0.5, l: 0.2 },
+            AC_Dinding: { label: 'AC dinding', p: 0.9, l: 0.25 },
+            AC_Standing: { label: 'AC standing', p: 0.5, l: 0.4 },
+            Pintu_Geser: { label: 'Pintu geser', p: 2, l: 0.15 },
+            Lampu_Gudang: { label: 'Lampu gudang', p: 0.5, l: 0.5 },
+            Lampu_Jalan: { label: 'Lampu jalan', p: 0.3, l: 0.3 },
+            Dispenser: { label: 'Dispenser', p: 0.35, l: 0.4 },
+            Galon: { label: 'Galon', p: 0.3, l: 0.3 },
+            Rak_Sepatu: { label: 'Rak sepatu', p: 1, l: 0.3 },
+            Kanopi: { label: 'Kanopi', p: 4, l: 3 },
+            Batako: { label: 'Tumpukan batako', p: 1.2, l: 1 },
+            Atap_Seng: { label: 'Atap seng', p: 3, l: 1 },
+            Ventilator_Turbin: { label: 'Ventilator turbin', p: 0.6, l: 0.6 },
+            Oven: { label: 'Oven industri', p: 1, l: 0.8 },
+            Meja_Stainless: { label: 'Meja stainless', p: 1.5, l: 0.7 },
+            Timbangan_Duduk: { label: 'Timbangan duduk', p: 0.6, l: 0.5 },
+            Timbangan_Kecil: { label: 'Timbangan kecil', p: 0.25, l: 0.2 },
+            Mesin_Cold_Storage: { label: 'Mesin cold storage', p: 1.4, l: 0.8 },
+            Kompresor: { label: 'Kompresor', p: 1.1, l: 0.5 },
+            Panel_Listrik: { label: 'Panel listrik', p: 0.8, l: 0.3 },
+            Pohon_Kurma: { label: 'Pohon kurma', p: 1.2, l: 1.2 },
+            Rumput: { label: 'Rumput', p: 2, l: 2 },
+            Sofa: { label: 'Sofa', p: 1.8, l: 0.85 },
+            Rak_Stacking: { label: 'Rak stacking', p: 1.2, l: 1 },
+            Box_Karton: { label: 'Box karton', p: 0.5, l: 0.4 },
+            Ikon_Kustom: { label: 'Ikon kustom', p: 0.8, l: 0.8 }
         });
+        const ASSET_GROUPS = [
+            ['Kendaraan', ['Mobil_CDD', 'Mobil_Bak', 'Truk_Engkel', 'Truk_Fuso', 'Truk_Tronton', 'Truk_Trailer', 'Motor', 'Forklift', 'Handpallet', 'Orang']],
+            ['Bangunan & Pintu', ['Atap', 'Atap_Seng', 'Kanopi', 'Gerbang', 'Pintu_Geser', 'Pintu_Toilet', 'Tiang_Besi', 'Batako', 'Ventilator_Turbin']],
+            ['Kantor', ['Meja_Kantor', 'Kursi_Kantor', 'Meja_Meeting', 'Sofa', 'Lemari', 'Loker', 'Rak_Sepatu', 'Printer', 'TV', 'Monitor', 'Dispenser', 'Galon', 'Tempat_Sampah']],
+            ['Utilitas & Mesin', ['Kipas_Angin', 'Exhaust_Hexos', 'AC_Dinding', 'AC_Standing', 'Lampu_Gudang', 'Lampu_Jalan', 'CCTV', 'Panel_Listrik', 'Kompresor', 'Mesin_Cold_Storage', 'Oven', 'Meja_Stainless', 'Timbangan_Duduk', 'Timbangan_Kecil']],
+            ['Sanitasi & Safety', ['Wastafel', 'Kran', 'Selang', 'Toilet', 'Poster_APD', 'Poster_Evakuasi', 'Poster_Forklift', 'Poster_Kebersihan']],
+            ['Penyimpanan & Luar', ['Rak_Stacking', 'Box_Karton', 'Pohon_Kurma', 'Rumput', 'Ikon_Kustom']]
+        ];
+        const DOOR_TYPES = Object.assign(Object.create(null), {
+            Pintu_Dinamis: { kind: 'swing', h: 2.4 }, Exit_Dinamis: { kind: 'swing', h: 2.4 },
+            Pintu_Toilet: { kind: 'swing', h: 2.1 }, Pintu_Geser: { kind: 'slide', h: 2.4 },
+            Gerbang: { kind: 'gate', h: 3 }
+        });
+        const ZONE_WALL_TYPES = Object.assign(Object.create(null), {
+            Karantina_Dinamis: 0xfca5a5, Zona_Dinamis: 0xcbd5e1
+        });
+        const DEFAULT_HEIGHTS = Object.assign(Object.create(null), {
+            Garis: 3, Pilar: 4, Atap: 4.2, Karantina_Dinamis: 2.4, Zona_Dinamis: 2.4
+        });
+        function tinggiAsli(obj, fallback) {
+            const value = Number(obj && obj.tinggi);
+            return value > 0 ? value : fallback;
+        }
         const LAYOUT_ELEMENT_TYPES = Object.assign(Object.create(null), {
             Rak: 'rak', Pallet: 'pallet', Pilar: 'pilar', Garis: 'garis',
             Marka_Kuning: 'marka_kuning', Marka_Putih: 'marka_putih', Slot_Pallet: 'slot_pallet',
@@ -864,6 +926,33 @@
             }
         }
 
+        function applyWatermark(ctx, width, height) {
+            const company = (activeLayoutMeta.perusahaan || '').trim();
+            const project = (activeLayoutMeta.nama || '').trim();
+            const author = (activeLayoutMeta.pic || '').trim();
+            const lines = [[company, project].filter(Boolean).join(' - '), author ? 'Dibuat oleh: ' + author : ''].filter(Boolean);
+            if (!lines.length || !width || !height) return;
+            const size = Math.max(12, Math.round(Math.min(width, height) / 28));
+            ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.globalAlpha = 0.14;
+            ctx.fillStyle = '#334155';
+            ctx.font = 'bold ' + size + 'px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const stepX = Math.max(size * 18, width / 3);
+            const stepY = size * 7;
+            ctx.translate(width / 2, height / 2);
+            ctx.rotate(-Math.PI / 8);
+            const reach = Math.hypot(width, height);
+            for (let y = -reach; y <= reach; y += stepY) {
+                for (let x = -reach; x <= reach; x += stepX) {
+                    lines.forEach((line, index) => ctx.fillText(line, x, y + index * size * 1.3, stepX * 0.95));
+                }
+            }
+            ctx.restore();
+        }
+
         function createLayout3d(panel) {
             const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
             renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -872,6 +961,9 @@
             renderer.domElement.style.height = '100%';
             renderer.domElement.style.display = 'block';
             panel.appendChild(renderer.domElement);
+            const badge = document.createElement('div');
+            badge.style.cssText = 'position:absolute;left:8px;bottom:8px;padding:4px 8px;border-radius:6px;background:rgba(255,255,255,.65);color:#334155;font:bold 11px sans-serif;pointer-events:none;z-index:5';
+            panel.appendChild(badge);
             const scene = new THREE.Scene();
             const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 3000);
             const controls = new THREE.OrbitControls(camera, renderer.domElement);
@@ -888,6 +980,32 @@
             scene.add(light);
             const objects = new THREE.Group();
             scene.add(objects);
+            const unitBox = new THREE.BoxGeometry(1, 1, 1);
+            const materialCache = new Map();
+            const textureCache = new Map();
+            const doorAnim = new WeakMap();
+            const thumbnailCache = new Map();
+            function sharedMaterial(tint) {
+                let material = materialCache.get(tint);
+                if (!material) {
+                    material = new THREE.MeshLambertMaterial({ color: tint });
+                    material.userData = { shared: true };
+                    materialCache.set(tint, material);
+                }
+                return material;
+            }
+            function imageTexture(src) {
+                let texture = textureCache.get(src);
+                if (!texture) {
+                    const image = new Image();
+                    texture = new THREE.Texture(image);
+                    texture.userData = { shared: true };
+                    image.onload = function() { texture.needsUpdate = true; };
+                    image.src = src;
+                    textureCache.set(src, texture);
+                }
+                return texture;
+            }
             const ray = new THREE.Raycaster();
             const pointer = new THREE.Vector2();
             const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -908,16 +1026,37 @@
                     const object = objects.children[0];
                     objects.remove(object);
                     object.traverse(function(child) {
-                        if (child.geometry) child.geometry.dispose();
-                        if (child.material) {
-                            if (child.material.map) child.material.map.dispose();
+                        if (child.geometry && child.geometry !== unitBox) child.geometry.dispose();
+                        if (child.material && !(child.material.userData && child.material.userData.shared)) {
+                            if (child.material.map && !(child.material.map.userData && child.material.map.userData.shared)) child.material.map.dispose();
                             child.material.dispose();
                         }
                     });
                 }
             }
+            function moveDoor(entry, amount) {
+                if (entry.kind === 'slide') entry.pivot.position.x = entry.baseX + amount * entry.size * 0.92;
+                else entry.pivot.rotation.y = -entry.direction * amount * 1.45;
+            }
+            function animateDoors() {
+                let moving = false;
+                objects.children.forEach(function(group) {
+                    (group.userData.doors || []).forEach(function(entry) {
+                        const target = entry.obj.bukaPintu ? 1 : 0;
+                        const current = doorAnim.has(entry.obj) ? doorAnim.get(entry.obj) : target;
+                        if (Math.abs(current - target) < 0.001) { doorAnim.set(entry.obj, target); moveDoor(entry, target); return; }
+                        const next = current + Math.sign(target - current) * Math.min(0.06, Math.abs(target - current));
+                        doorAnim.set(entry.obj, next);
+                        moveDoor(entry, next);
+                        moving = true;
+                    });
+                });
+                return moving;
+            }
             function renderObjects() {
                 clearObjects();
+                badge.textContent = [[activeLayoutMeta.perusahaan, activeLayoutMeta.nama].filter(Boolean).join(' - '),
+                    activeLayoutMeta.pic ? 'Dibuat oleh: ' + activeLayoutMeta.pic : ''].filter(Boolean).join(' | ');
                 const floor = new THREE.Mesh(
                     new THREE.BoxGeometry(activeDimensi.p, 0.05, activeDimensi.l),
                     new THREE.MeshLambertMaterial({ color: 0xf8fafc })
@@ -926,10 +1065,40 @@
                 objects.add(floor);
                 canvas.getObjects().forEach(function(obj) {
                     if (!obj.customTipe || obj.customTipe === 'Indikator' || (obj.customTipe === 'Atap' && !showRoof3d)) return;
+                    const group = buildAsset(obj, canvas.getActiveObject() === obj, function() { return doorsFor(obj); });
+                    const center = obj.getCenterPoint();
+                    group.position.set((center.x - WAREHOUSE_MARGIN_PX) / PIXEL_PER_METER, 0,
+                        (center.y - WAREHOUSE_MARGIN_PX) / PIXEL_PER_METER);
+                    group.rotation.y = -(obj.angle || 0) * Math.PI / 180;
+                    group.userData.fabricObject = obj;
+                    objects.add(group);
+                });
+            }
+            function doorsFor(target) {
+                const targetCenter = target.getCenterPoint();
+                const angle = (target.angle || 0) * Math.PI / 180;
+                const cos = Math.cos(angle), sin = Math.sin(angle);
+                const found = [];
+                canvas.getObjects().forEach(function(door) {
+                    const spec = DOOR_TYPES[door.customTipe];
+                    if (!spec || door === target) return;
+                    const center = door.getCenterPoint();
+                    const dx = (center.x - targetCenter.x) / PIXEL_PER_METER;
+                    const dz = (center.y - targetCenter.y) / PIXEL_PER_METER;
+                    const delta = ((((door.angle || 0) - (target.angle || 0)) % 180) + 180) % 180;
+                    const along = delta < 20 || delta > 160 ? 0 : (delta > 70 && delta < 110 ? 90 : null);
+                    if (along === null) return;
+                    found.push({ lx: dx * cos + dz * sin, lz: -dx * sin + dz * cos, rel: along,
+                        ext: Math.max(0.3, (door.dataMeterP || 1) * (door.scaleX || 1)),
+                        h: tinggiAsli(door, spec.h) });
+                });
+                return found;
+            }
+            function buildAsset(obj, selected, doorsOf) {
                     const width = Math.max(0.05, (obj.dataMeterP || obj.width / PIXEL_PER_METER || 0.05) * (obj.scaleX || 1));
                     const depth = Math.max(0.05, (obj.dataMeterL || obj.height / PIXEL_PER_METER || 0.05) * (obj.scaleY || 1));
                     const group = new THREE.Group();
-                    const selected = canvas.getActiveObject() === obj;
+                    group.userData.doors = [];
                     const colors = { Rak: 0x2563eb, Pilar: 0x64748b, APAR: 0xdc2626,
                         Hydrant: 0xb91c1c, Exit_Dinamis: 0x16a34a, Staging_Dinamis: 0xfbbf24,
                         Pedestrian_Dinamis: 0x6ee7b7, Jalur_Dinamis: 0xfde68a,
@@ -939,35 +1108,280 @@
                     const rackColors = { A: 0x059669, B: 0xd97706, C: 0x64748b, COLD: 0x0891b2 };
                     const color = selected ? 0xf97316 : (obj.customTipe === 'Rak' && rackColors[obj.rakZona]) || colors[obj.customTipe] || 0x94a3b8;
                     function box(w, h, d, x, y, z, tint) {
-                        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
-                            new THREE.MeshLambertMaterial({ color: tint }));
+                        const mesh = new THREE.Mesh(unitBox, sharedMaterial(tint));
+                        mesh.scale.set(w, h, d);
                         mesh.position.set(x, y, z);
                         group.add(mesh);
                         return mesh;
                     }
                     function cylinder(radius, h, x, y, z, tint) {
-                        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, h, 16),
-                            new THREE.MeshLambertMaterial({ color: tint }));
+                        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, h, 16), sharedMaterial(tint));
                         mesh.position.set(x, y, z);
                         group.add(mesh);
                         return mesh;
                     }
-                    const post = Math.min(0.1, width / 5, depth / 5);
-                    if (obj.customTipe === 'Rak') {
-                        const levels = Math.max(1, Math.min(20, parseInt(obj.rakLevel, 10) || 1));
-                        const height = levels * 1.5;
+                    function wheel(x, z, radius, thickness) {
+                        const mesh = cylinder(radius, thickness || 0.25, x, radius, z, 0x1e293b);
+                        mesh.rotation.x = Math.PI / 2;
+                        cylinder(radius * 0.5, (thickness || 0.25) + 0.02, x, radius, z, 0x94a3b8).rotation.x = Math.PI / 2;
+                        return mesh;
+                    }
+                    function shape(geometry, tint, x, y, z) {
+                        const mesh = new THREE.Mesh(geometry, sharedMaterial(tint));
+                        mesh.position.set(x, y, z);
+                        group.add(mesh);
+                        return mesh;
+                    }
+                    function addWall(cx, cz, orient, length, thick, height, tint) {
+                        const doors = (doorsOf ? doorsOf() : []).filter(function(door) {
+                            const alongWall = orient === 'x' ? door.lx - cx : door.lz - cz;
+                            const across = orient === 'x' ? door.lz - cz : door.lx - cx;
+                            return door.rel === (orient === 'x' ? 0 : 90) && Math.abs(across) <= thick / 2 + 0.5 &&
+                                Math.abs(alongWall) <= length / 2 + 0.3;
+                        }).map(function(door) {
+                            return { at: orient === 'x' ? door.lx - cx : door.lz - cz, ext: door.ext, h: door.h };
+                        }).sort(function(a, b) { return a.at - b.at; });
+                        function segment(from, to, y0, y1) {
+                            const size = to - from;
+                            if (size <= 0.01 || y1 - y0 <= 0.01) return;
+                            const mid = (from + to) / 2;
+                            if (orient === 'x') box(size, y1 - y0, thick, cx + mid, (y0 + y1) / 2, cz, tint);
+                            else box(thick, y1 - y0, size, cx, (y0 + y1) / 2, cz + mid, tint);
+                        }
+                        let cursor = -length / 2;
+                        doors.forEach(function(door) {
+                            const from = Math.max(cursor, door.at - door.ext / 2);
+                            const to = Math.min(length / 2, door.at + door.ext / 2);
+                            segment(cursor, from, 0, height);
+                            if (height > door.h) segment(from, to, door.h, height);
+                            cursor = Math.max(cursor, to);
+                        });
+                        segment(cursor, length / 2, 0, height);
+                    }
+                    function buildDoor(kind, doorWidth, doorDepth, doorHeight, tint) {
+                        const frameSize = Math.min(0.1, doorWidth / 6);
+                        const panel = Math.min(doorDepth, 0.06);
+                        const leafWidth = doorWidth - frameSize * 2;
+                        const state = doorAnim.has(obj) ? doorAnim.get(obj) : (obj.bukaPintu ? 1 : 0);
+                        [-1, 1].forEach(function(side) {
+                            box(frameSize, doorHeight, Math.max(doorDepth, 0.1), side * (doorWidth - frameSize) / 2, doorHeight / 2, 0, 0x334155);
+                        });
+                        box(doorWidth, frameSize, Math.max(doorDepth, 0.1), 0, doorHeight - frameSize / 2, 0, 0x334155);
+                        function leaf(hingeX, direction, size) {
+                            const pivot = new THREE.Group();
+                            const baseX = hingeX;
+                            pivot.position.set(hingeX, 0, kind === 'slide' ? Math.max(doorDepth, 0.1) / 2 + panel : 0);
+                            const local = new THREE.Group();
+                            pivot.add(local);
+                            const mesh = new THREE.Mesh(unitBox, sharedMaterial(tint));
+                            mesh.scale.set(size, doorHeight - frameSize, panel);
+                            mesh.position.set(direction * size / 2, (doorHeight - frameSize) / 2, 0);
+                            local.add(mesh);
+                            if (kind === 'gate') {
+                                for (let i = 1; i < 6; i++) {
+                                    const bar = new THREE.Mesh(unitBox, sharedMaterial(0x1e293b));
+                                    bar.scale.set(0.03, doorHeight - frameSize, panel * 1.4);
+                                    bar.position.set(direction * size * i / 6, (doorHeight - frameSize) / 2, 0);
+                                    local.add(bar);
+                                }
+                            } else {
+                                const handle = new THREE.Mesh(unitBox, sharedMaterial(0xf8fafc));
+                                handle.scale.set(0.12, 0.04, panel * 2);
+                                handle.position.set(direction * size * 0.85, 1, 0);
+                                local.add(handle);
+                            }
+                            group.add(pivot);
+                            const entry = { pivot, kind, direction, size, baseX, obj };
+                            group.userData.doors.push(entry);
+                            moveDoor(entry, state);
+                        }
+                        if (kind === 'gate') {
+                            leaf(-doorWidth / 2 + frameSize, 1, leafWidth / 2);
+                            leaf(doorWidth / 2 - frameSize, -1, leafWidth / 2);
+                        } else {
+                            leaf(-doorWidth / 2 + frameSize, 1, leafWidth);
+                        }
+                    }
+                    function buildRack(levels, height, postTint, beamTint, filled) {
+                        const levelHeight = height / levels;
                         [-1, 1].forEach(function(x) {
                             [-1, 1].forEach(function(z) {
-                                box(post, height, post, x * (width - post) / 2, height / 2, z * (depth - post) / 2, color);
+                                box(post, height, post, x * (width - post) / 2, height / 2, z * (depth - post) / 2, postTint);
                             });
                         });
                         for (let level = 1; level <= levels; level++) {
-                            const y = level * 1.5 - 0.12;
+                            const y = level * levelHeight - 0.12;
                             [-1, 1].forEach(function(z) {
-                                box(width, 0.12, post, 0, y, z * (depth - post) / 2, 0xf97316);
+                                box(width, 0.12, post, 0, y, z * (depth - post) / 2, beamTint);
                             });
                             box(width - post * 2, 0.06, depth - post * 2, 0, y + 0.04, 0, 0xb08968);
+                            const cartonHeight = Math.min(levelHeight - 0.3, 0.55);
+                            if (!filled || cartonHeight < 0.12) continue;
+                            const columns = Math.max(1, Math.floor((width - post * 2) / 0.6));
+                            const rows = Math.max(1, Math.min(3, Math.floor((depth - post * 2) / 0.5)));
+                            const floorY = level === 1 ? 0.04 : (level - 1) * levelHeight - 0.05;
+                            for (let column = 0; column < columns; column++) {
+                                for (let row = 0; row < rows; row++) {
+                                    const cartonWidth = (width - post * 2) / columns * 0.88;
+                                    const cartonDepth = (depth - post * 2) / rows * 0.88;
+                                    const cx = -(width - post * 2) / 2 + (column + 0.5) * (width - post * 2) / columns;
+                                    const cz = -(depth - post * 2) / 2 + (row + 0.5) * (depth - post * 2) / rows;
+                                    box(cartonWidth, cartonHeight, cartonDepth, cx, floorY + cartonHeight / 2, cz, (column + row + level) % 2 ? 0xc08a52 : 0xd6a76a);
+                                }
+                            }
                         }
+                    }
+                    function buildVehicle(spec) {
+                        const bodyBottom = 0.85;
+                        const cabLength = Math.min(spec.cab, width * 0.35);
+                        const cargoLength = width - cabLength - 0.05;
+                        const totalHeight = tinggiAsli(obj, spec.height);
+                        box(width, 0.25, depth * 0.85, 0, 0.7, 0, 0x1f2937);
+                        box(cabLength, spec.cabHeight - bodyBottom, depth, width / 2 - cabLength / 2, bodyBottom + (spec.cabHeight - bodyBottom) / 2, 0, spec.cabTint);
+                        box(0.03, (spec.cabHeight - bodyBottom) * 0.45, depth * 0.84, width / 2 + 0.005, spec.cabHeight - (spec.cabHeight - bodyBottom) * 0.35, 0, 0x93c5fd);
+                        box(0.06, 0.2, depth * 0.9, width / 2 + 0.03, 0.8, 0, 0x334155);
+                        [-1, 1].forEach(function(side) {
+                            box(0.18, 0.12, 0.04, width / 2 + 0.01, 1.0, side * depth * 0.38, 0xfef08a);
+                        });
+                        if (spec.body === 'box') {
+                            box(cargoLength, totalHeight - bodyBottom, depth, -width / 2 + cargoLength / 2, bodyBottom + (totalHeight - bodyBottom) / 2, 0, spec.bodyTint);
+                            box(0.03, totalHeight - bodyBottom - 0.2, depth * 0.9, -width / 2 - 0.005, bodyBottom + (totalHeight - bodyBottom) / 2, 0, 0x94a3b8);
+                        } else {
+                            box(cargoLength, 0.1, depth, -width / 2 + cargoLength / 2, bodyBottom, 0, 0x78350f);
+                            const board = spec.board;
+                            [-1, 1].forEach(function(side) {
+                                box(cargoLength, board, 0.06, -width / 2 + cargoLength / 2, bodyBottom + board / 2, side * (depth - 0.06) / 2, spec.bodyTint);
+                            });
+                            box(0.06, board, depth, -width / 2 + 0.03, bodyBottom + board / 2, 0, spec.bodyTint);
+                        }
+                        spec.axles.forEach(function(ratio) {
+                            const x = width / 2 - width * ratio;
+                            [-1, 1].forEach(function(side) { wheel(x, side * (depth / 2 - 0.15), spec.wheel, 0.28); });
+                        });
+                    }
+                    function buildExtra(type) {
+                        const vehicles = {
+                            Mobil_CDD: { cab: 1.6, cabHeight: 2.0, height: 2.5, body: 'box', cabTint: 0xf8fafc, bodyTint: 0xe2e8f0, axles: [0.2, 0.72], wheel: 0.4 },
+                            Mobil_Bak: { cab: 1.5, cabHeight: 1.9, height: 1.9, body: 'bak', board: 0.4, cabTint: 0x2563eb, bodyTint: 0x64748b, axles: [0.2, 0.78], wheel: 0.36 },
+                            Truk_Engkel: { cab: 1.7, cabHeight: 2.1, height: 2.6, body: 'box', cabTint: 0xdc2626, bodyTint: 0xf1f5f9, axles: [0.18, 0.75], wheel: 0.4 },
+                            Truk_Fuso: { cab: 2.0, cabHeight: 2.4, height: 3.2, body: 'box', cabTint: 0xf59e0b, bodyTint: 0xf1f5f9, axles: [0.15, 0.7, 0.8], wheel: 0.5 },
+                            Truk_Tronton: { cab: 2.2, cabHeight: 2.6, height: 3.4, body: 'box', cabTint: 0x16a34a, bodyTint: 0xe2e8f0, axles: [0.12, 0.62, 0.72, 0.82], wheel: 0.52 },
+                            Truk_Trailer: { cab: 2.4, cabHeight: 2.8, height: 4.0, body: 'box', cabTint: 0x0ea5e9, bodyTint: 0xe2e8f0, axles: [0.07, 0.72, 0.8, 0.88], wheel: 0.52 }
+                        };
+                        if (vehicles[type]) { buildVehicle(vehicles[type]); return true; }
+                        const h = function(fallback) { return tinggiAsli(obj, fallback); };
+                        if (type === 'Motor') {
+                            wheel(width * 0.38, 0, 0.3, 0.12); wheel(-width * 0.38, 0, 0.3, 0.12);
+                            box(width * 0.6, 0.25, depth * 0.5, 0, 0.55, 0, 0xdc2626);
+                            box(width * 0.3, 0.1, depth * 0.45, -width * 0.1, 0.75, 0, 0x1f2937);
+                            box(0.06, 0.1, depth, width * 0.36, 1.05, 0, 0x334155);
+                        } else if (type === 'Kipas_Angin') {
+                            cylinder(0.04, h(1.6), 0, h(1.6) / 2, 0, 0x64748b);
+                            cylinder(Math.min(width, depth) * 0.12 + 0.02, 0.08, 0, 0.04, 0, 0x334155).scale.set(2.5, 1, 2.5);
+                            const fan = cylinder(Math.min(width, depth) * 0.45, 0.04, 0, h(1.6), 0, 0x94a3b8);
+                            fan.rotation.x = Math.PI / 2;
+                        } else if (type === 'Exhaust_Hexos') {
+                            const fan = cylinder(Math.min(width, depth) / 2, 0.15, 0, 3, 0, 0x64748b);
+                            fan.rotation.x = Math.PI / 2;
+                            box(0.08, Math.min(width, depth) * 0.9, 0.04, 0, 3, 0.1, 0x1e293b);
+                            box(Math.min(width, depth) * 0.9, 0.08, 0.04, 0, 3, 0.1, 0x1e293b);
+                        } else if (type === 'AC_Dinding') {
+                            box(width, 0.3, depth, 0, 2.5, 0, 0xf8fafc);
+                            box(width * 0.9, 0.04, depth * 0.3, 0, 2.38, depth * 0.3, 0xcbd5e1);
+                        } else if (type === 'AC_Standing') {
+                            box(width, h(1.8), depth, 0, h(1.8) / 2, 0, 0xf8fafc);
+                            box(width * 0.8, 0.25, 0.03, 0, h(1.8) * 0.85, depth / 2 + 0.01, 0x94a3b8);
+                        } else if (type === 'Lampu_Gudang') {
+                            cylinder(0.02, 0.8, 0, 6, 0, 0x475569);
+                            cylinder(Math.min(width, depth) / 2, 0.25, 0, 5.5, 0, 0xfef9c3);
+                        } else if (type === 'Lampu_Jalan') {
+                            cylinder(0.06, 6, 0, 3, 0, 0x475569);
+                            box(1.2, 0.08, 0.2, 0.5, 6, 0, 0x475569);
+                            box(0.5, 0.1, 0.25, 1, 5.95, 0, 0xfef08a);
+                        } else if (type === 'Dispenser') {
+                            box(width, 1.1, depth, 0, 0.55, 0, 0xe2e8f0);
+                            box(width * 0.5, 0.2, 0.03, 0, 0.9, depth / 2 + 0.01, 0x2563eb);
+                            cylinder(Math.min(width, depth) * 0.3, 0.45, 0, 1.3, 0, 0x93c5fd);
+                        } else if (type === 'Galon') {
+                            cylinder(Math.min(width, depth) / 2, 0.4, 0, 0.2, 0, 0x3b82f6);
+                            cylinder(Math.min(width, depth) / 2.4, 0.15, 0, 0.5, 0, 0x93c5fd);
+                        } else if (type === 'Rak_Sepatu') {
+                            for (let i = 0; i < 4; i++) box(width, 0.03, depth, 0, 0.1 + i * 0.3, 0, 0xb08968);
+                            [-1, 1].forEach(function(x) { box(0.03, 1.1, depth, x * (width - 0.03) / 2, 0.55, 0, 0x8b5e34); });
+                        } else if (type === 'Kanopi') {
+                            const top = h(2.8);
+                            box(width, 0.06, depth, 0, top, 0, 0x2563eb);
+                            [-1, 1].forEach(function(x) { [-1, 1].forEach(function(z) {
+                                cylinder(0.05, top, x * (width / 2 - 0.1), top / 2, z * (depth / 2 - 0.1), 0x64748b); }); });
+                        } else if (type === 'Batako') {
+                            const rows = Math.max(1, Math.floor(h(1) / 0.2));
+                            for (let r = 0; r < rows; r++) box(width, 0.19, depth, 0, 0.1 + r * 0.2, 0, r % 2 ? 0x9ca3af : 0xa8a29e);
+                        } else if (type === 'Atap_Seng') {
+                            const top = h(3);
+                            for (let i = 0; i < Math.max(2, Math.round(width / 0.3)); i++) {
+                                box(width / Math.max(2, Math.round(width / 0.3)) * 0.9, 0.04, depth, -width / 2 + (i + 0.5) * width / Math.max(2, Math.round(width / 0.3)), top + (i % 2) * 0.04, 0, 0x94a3b8);
+                            }
+                        } else if (type === 'Ventilator_Turbin') {
+                            cylinder(Math.min(width, depth) * 0.25, 0.3, 0, 4.4, 0, 0x64748b);
+                            cylinder(Math.min(width, depth) * 0.45, 0.6, 0, 4.85, 0, 0xcbd5e1);
+                        } else if (type === 'Oven') {
+                            box(width, h(1.9), depth, 0, h(1.9) / 2, 0, 0x94a3b8);
+                            box(width * 0.8, h(1.9) * 0.4, 0.03, 0, h(1.9) * 0.55, depth / 2 + 0.01, 0x1e293b);
+                        } else if (type === 'Meja_Stainless') {
+                            box(width, 0.05, depth, 0, 0.85, 0, 0xcbd5e1);
+                            [-1, 1].forEach(function(x) { [-1, 1].forEach(function(z) {
+                                box(0.05, 0.85, 0.05, x * (width / 2 - 0.05), 0.42, z * (depth / 2 - 0.05), 0x94a3b8); }); });
+                            box(width * 0.95, 0.04, depth * 0.9, 0, 0.25, 0, 0xcbd5e1);
+                        } else if (type === 'Timbangan_Duduk') {
+                            box(width, 0.9, depth * 0.35, 0, 0.45, -depth * 0.3, 0x334155);
+                            box(width, 0.1, depth, 0, 0.12, 0, 0x94a3b8);
+                            box(width * 0.4, 0.2, 0.03, 0, 1.0, -depth * 0.3, 0x15803d);
+                        } else if (type === 'Timbangan_Kecil') {
+                            box(width, 0.08, depth, 0, 0.1, 0, 0x94a3b8);
+                            box(width * 0.4, 0.15, 0.03, 0, 0.2, -depth * 0.4, 0x15803d);
+                        } else if (type === 'Mesin_Cold_Storage') {
+                            box(width, h(2.8), depth, 0, h(2.8) / 2, 0, 0xe0f2fe);
+                            box(width * 0.6, 0.6, 0.04, 0, h(2.8) - 0.5, depth / 2 + 0.02, 0x0ea5e9);
+                            box(0.8, h(2.8) * 0.7, 0.04, 0, h(2.8) * 0.4, depth / 2 + 0.02, 0xcbd5e1);
+                        } else if (type === 'Kompresor') {
+                            cylinder(Math.min(width, depth) * 0.3, width * 0.8, 0, 0.7, 0, 0xdc2626).rotation.z = Math.PI / 2;
+                            box(width, 0.15, depth, 0, 0.1, 0, 0x334155);
+                            box(width * 0.3, 0.4, depth * 0.5, width * 0.3, 0.45, 0, 0x1e293b);
+                        } else if (type === 'Panel_Listrik') {
+                            box(width, h(1.8), depth, 0, h(1.8) / 2 + 0.3, 0, 0x94a3b8);
+                            box(width * 0.9, h(1.8) * 0.9, 0.02, 0, h(1.8) / 2 + 0.3, depth / 2 + 0.01, 0xcbd5e1);
+                        } else if (type === 'Pohon_Kurma') {
+                            const trunk = h(6);
+                            cylinder(0.2, trunk, 0, trunk / 2, 0, 0x7c5a3a);
+                            for (let i = 0; i < 8; i++) {
+                                const leaf = box(0.12, 0.05, Math.min(width, 3) * 0.6, Math.cos(i * 0.785) * 0.8, trunk, Math.sin(i * 0.785) * 0.8, 0x15803d);
+                                leaf.rotation.y = -i * 0.785;
+                            }
+                        } else if (type === 'Rumput') {
+                            box(width, 0.04, depth, 0, 0.02, 0, 0x4ade80);
+                        } else if (type === 'Sofa') {
+                            box(width, 0.4, depth, 0, 0.25, 0, 0x475569);
+                            box(width, 0.5, depth * 0.25, 0, 0.7, -depth * 0.38, 0x334155);
+                            [-1, 1].forEach(function(x) { box(0.15, 0.3, depth * 0.8, x * (width - 0.15) / 2, 0.5, 0, 0x334155); });
+                        } else if (type === 'Box_Karton') {
+                            box(width, h(0.5), depth, 0, h(0.5) / 2, 0, 0xc08a52);
+                            box(width * 0.12, h(0.5) + 0.002, depth + 0.002, 0, h(0.5) / 2, 0, 0xe5c79a);
+                        } else if (type === 'Ikon_Kustom') {
+                            const src = obj.gambar;
+                            const side = Math.max(width, depth);
+                            const material = new THREE.MeshBasicMaterial({ color: src ? 0xffffff : 0xcbd5e1, side: THREE.DoubleSide, transparent: true });
+                            if (src) material.map = imageTexture(src);
+                            const plane = new THREE.Mesh(new THREE.PlaneGeometry(side, side), material);
+                            plane.position.y = side / 2;
+                            group.add(plane);
+                            cylinder(0.03, side, 0, side / 2, 0, 0x64748b).position.z = -0.02;
+                        } else return false;
+                        return true;
+                    }
+                    const post = Math.min(0.1, width / 5, depth / 5);
+                    if (obj.customTipe === 'Rak' || obj.customTipe === 'Rak_Stacking') {
+                        const levels = Math.max(1, Math.min(20, parseInt(obj.rakLevel, 10) || (obj.customTipe === 'Rak_Stacking' ? 2 : 1)));
+                        buildRack(levels, tinggiAsli(obj, levels * 1.5), color, 0xf97316, !!obj.isiBox);
                     } else if (obj.customTipe === 'Pallet') {
                         const wood = selected ? color : 0xa97742;
                         for (let i = 0; i < 5; i++) {
@@ -977,9 +1391,25 @@
                             box(width / 8, 0.11, depth, x * width * 0.4, 0.065, 0, 0x80552f);
                         });
                     } else if (obj.customTipe === 'Atap') {
-                        const roof = box(width, 0.12, depth, 0, 4.2, 0, 0x64748b);
-                        roof.material.transparent = true;
-                        roof.material.opacity = 0.35;
+                        const eave = tinggiAsli(obj, 4.2);
+                        const rise = Math.max(0.6, Math.min(8, depth * 0.25));
+                        const hw = width / 2, hd = depth / 2;
+                        const vertices = [
+                            -hw, eave, -hd,  hw, eave, -hd,  hw, eave + rise, 0,  -hw, eave + rise, 0,
+                            -hw, eave, hd,  hw, eave, hd
+                        ];
+                        const indices = [0, 3, 2, 0, 2, 1, 4, 2, 3, 4, 5, 2, 0, 4, 3, 1, 2, 5];
+                        const geometry = new THREE.BufferGeometry();
+                        geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(vertices), 3));
+                        geometry.setIndex(indices);
+                        geometry.computeVertexNormals();
+                        const roof = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({
+                            color: 0x64748b, transparent: true, opacity: 0.45, side: THREE.DoubleSide }));
+                        group.add(roof);
+                    } else if (DOOR_TYPES[obj.customTipe]) {
+                        const spec = DOOR_TYPES[obj.customTipe];
+                        const tints = { Exit_Dinamis: 0x15803d, Pintu_Toilet: 0x94a3b8, Gerbang: 0x475569, Pintu_Geser: 0x94a3b8 };
+                        buildDoor(spec.kind, width, depth, tinggiAsli(obj, spec.h), selected ? color : (tints[obj.customTipe] || 0x64748b));
                     } else if (obj.customTipe === 'Tiang_Besi') {
                         box(width, 4, depth, 0, 2, 0, 0x475569);
                         box(width * 1.15, 0.08, depth * 1.15, 0, 0.04, 0, 0x334155);
@@ -1000,12 +1430,6 @@
                             box(width * 0.45, height * 0.92, 0.02, x * width * 0.24, height / 2, depth / 2 + 0.01, 0xcbd5e1);
                             box(0.03, 0.15, 0.03, x * width * 0.08, height * 0.52, depth / 2 + 0.03, 0x334155);
                         });
-                    } else if (obj.customTipe === 'Pintu_Toilet' || obj.customTipe === 'Gerbang') {
-                        const height = obj.customTipe === 'Gerbang' ? 3 : 2.1;
-                        box(width, height, Math.min(depth, 0.12), 0, height / 2, 0, 0x94a3b8);
-                        [-1, 1].forEach(x => box(post, height, depth, x * (width - post) / 2, height / 2, 0, 0x334155));
-                        box(width, post, depth, 0, height - post / 2, 0, 0x334155);
-                        if (obj.customTipe === 'Pintu_Toilet') box(0.12, 0.04, 0.04, width * 0.3, 1, depth / 2, 0x334155);
                     } else if (obj.customTipe === 'Forklift' || obj.customTipe === 'Handpallet') {
                         const forklift = obj.customTipe === 'Forklift';
                         const bodyWidth = width * (forklift ? 0.55 : 0.3);
@@ -1105,8 +1529,21 @@
                         box(width * 0.72, 0.65, 0.025, 0, 0.65, depth / 2 + 0.013, 0xfecaca);
                         cylinder(Math.min(width, depth) * 0.18, 0.03, 0, 0.65, depth / 2 + 0.04, 0xf8fafc);
                     } else if (obj.customTipe === 'Garis' || obj.customTipe === 'Pilar') {
-                        const height = obj.customTipe === 'Pilar' ? 4 : 3;
-                        box(width, height, depth, 0, height / 2, 0, color);
+                        const height = tinggiAsli(obj, DEFAULT_HEIGHTS[obj.customTipe]);
+                        if (obj.customTipe === 'Garis') {
+                            if (width >= depth) addWall(0, 0, 'x', width, depth, height, color);
+                            else addWall(0, 0, 'z', depth, width, height, color);
+                        } else box(width, height, depth, 0, height / 2, 0, color);
+                    } else if (ZONE_WALL_TYPES[obj.customTipe]) {
+                        const height = tinggiAsli(obj, DEFAULT_HEIGHTS[obj.customTipe]);
+                        const thick = 0.15;
+                        box(width, 0.035, depth, 0, 0.02, 0, selected ? color : ZONE_WALL_TYPES[obj.customTipe]);
+                        const tint = selected ? color : ZONE_WALL_TYPES[obj.customTipe];
+                        [-1, 1].forEach(function(side) {
+                            addWall(0, side * (depth - thick) / 2, 'x', width, thick, height, tint);
+                            addWall(side * (width - thick) / 2, 0, 'z', depth - thick * 2, thick, height, tint);
+                        });
+                    } else if (buildExtra(obj.customTipe)) {
                     } else if (obj.customTipe === 'Loading_Dinamis') {
                         box(width, 0.35, depth, 0, 0.175, 0, selected ? color : 0x94a3b8);
                         box(width * 0.9, 0.03, depth * 0.75, 0, 0.365, 0, 0x475569);
@@ -1154,13 +1591,14 @@
                     } else {
                         box(width, 0.035, depth, 0, 0.02, 0, color);
                     }
-                    const center = obj.getCenterPoint();
-                    group.position.set((center.x - WAREHOUSE_MARGIN_PX) / PIXEL_PER_METER, 0,
-                        (center.y - WAREHOUSE_MARGIN_PX) / PIXEL_PER_METER);
-                    group.rotation.y = -(obj.angle || 0) * Math.PI / 180;
-                    group.userData.fabricObject = obj;
-                    objects.add(group);
-                });
+                    return group;
+            }
+            function ownerOf(object) {
+                while (object) {
+                    if (object.userData && object.userData.fabricObject) return object.userData.fabricObject;
+                    object = object.parent;
+                }
+                return null;
             }
             function point(event) {
                 const rect = renderer.domElement.getBoundingClientRect();
@@ -1172,16 +1610,16 @@
                 if (event.button !== 0 || !canvas || interactionMode !== 'select' || event.pointerType === 'touch') return;
                 point(event);
                 const hit = ray.intersectObjects(objects.children, true).find(function(item) {
-                    return item.object.parent && item.object.parent.userData.fabricObject &&
-                        item.object.parent.userData.fabricObject.customTipe !== 'Atap';
+                    const owner = ownerOf(item.object);
+                    return owner && owner.customTipe !== 'Atap';
                 });
                 if (!hit) {
                     canvas.discardActiveObject();
                     canvas.requestRenderAll();
                     return;
                 }
-                const group = hit.object.parent;
-                const obj = group.userData.fabricObject;
+                const obj = ownerOf(hit.object);
+                const group = objects.children.find(function(child) { return child.userData.fabricObject === obj; });
                 canvas.setActiveObject(obj);
                 canvas.requestRenderAll();
                 if (modeKerja !== 'edit' || obj.isLocked) return;
@@ -1219,11 +1657,24 @@
             renderer.domElement.addEventListener('pointermove', move, true);
             renderer.domElement.addEventListener('pointerup', up, true);
             renderer.domElement.addEventListener('pointercancel', up, true);
+            renderer.domElement.addEventListener('dblclick', function(event) {
+                if (!canvas) return;
+                point(event);
+                const hit = ray.intersectObjects(objects.children, true).find(function(item) {
+                    const target = ownerOf(item.object);
+                    return target && DOOR_TYPES[target.customTipe];
+                });
+                if (!hit) return;
+                const door = ownerOf(hit.object);
+                door.bukaPintu = !door.bukaPintu;
+                canvas.fire('object:modified', { target: door });
+            });
             function loop() {
                 if (!frame) return;
                 const next = JSON.stringify({ width: activeDimensi.p, depth: activeDimensi.l, showRoof3d,
                     selected: canvas.getObjects().indexOf(canvas.getActiveObject()), objects: serializeCanvasElements() });
                 if (next !== signature) { signature = next; renderObjects(); }
+                animateDoors();
                 controls.update();
                 renderer.render(scene, camera);
                 frame = requestAnimationFrame(loop);
@@ -1264,10 +1715,58 @@
                         camera.aspect = 1200 / 750;
                         camera.updateProjectionMatrix();
                         renderer.render(scene, camera);
-                        return renderer.domElement.toDataURL('image/png');
+                        const output = document.createElement('canvas');
+                        output.width = renderer.domElement.width;
+                        output.height = renderer.domElement.height;
+                        const outputContext = output.getContext('2d');
+                        outputContext.drawImage(renderer.domElement, 0, 0);
+                        applyWatermark(outputContext, output.width, output.height);
+                        return output.toDataURL('image/png');
                     } finally {
                         resize();
                     }
+                },
+                thumbnail(spec) {
+                    const key = [spec.customTipe, spec.dataMeterP, spec.dataMeterL, spec.rakLevel, spec.tinggi,
+                        spec.isiBox, spec.bukaPintu, spec.rakZona, spec.gambar ? spec.gambar.length : 0].join('|');
+                    if (thumbnailCache.has(key)) return thumbnailCache.get(key);
+                    if (renderer.getContext().isContextLost()) return '';
+                    const stage = new THREE.Scene();
+                    stage.background = new THREE.Color(0xffffff);
+                    stage.add(new THREE.HemisphereLight(0xffffff, 0x94a3b8, 1.1));
+                    const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+                    sun.position.set(5, 10, 6);
+                    stage.add(sun);
+                    const fake = Object.assign({ scaleX: 1, scaleY: 1, angle: 0 }, spec);
+                    let model;
+                    try {
+                        model = buildAsset(fake, false, function() { return []; });
+                    } catch (error) {
+                        return '';
+                    }
+                    model.rotation.y = 0;
+                    stage.add(model);
+                    const bounds = new THREE.Box3().setFromObject(model);
+                    const center = bounds.getCenter(new THREE.Vector3());
+                    const radius = Math.max(0.3, bounds.getSize(new THREE.Vector3()).length() / 2);
+                    const thumbCamera = new THREE.PerspectiveCamera(35, 4 / 3, 0.1, radius * 20);
+                    const distance = radius / Math.sin(THREE.MathUtils.degToRad(17.5)) * 0.95;
+                    thumbCamera.position.set(center.x + distance * 0.6, center.y + distance * 0.5, center.z + distance * 0.62);
+                    thumbCamera.lookAt(center);
+                    let url = '';
+                    try {
+                        renderer.setSize(240, 180, false);
+                        renderer.render(stage, thumbCamera);
+                        url = renderer.domElement.toDataURL('image/png');
+                    } finally {
+                        stage.remove(model);
+                        model.traverse(function(child) {
+                            if (child.geometry && child.geometry !== unitBox) child.geometry.dispose();
+                        });
+                        resize();
+                    }
+                    thumbnailCache.set(key, url);
+                    return url;
                 },
                 stop() {
                     if (frame) cancelAnimationFrame(frame);
@@ -1546,6 +2045,13 @@
                     const objects = rows.map(row => ({ tipe: row[1], left: row[2], top: row[3],
                         scaleX: row[4], scaleY: row[5], angle: row[6], meter_p: row[7], meter_l: row[8],
                         blok: row[9], level: row[10], zona: row[11], isLocked: row[12] }));
+                    objects.forEach((item, index) => {
+                        const row = rows[index];
+                        if (Number(row[13]) > 0) item.tinggi = Number(row[13]);
+                        if (row[14]) item.buka = true;
+                        if (row[15]) item.isi = true;
+                        if (row[16]) item.gambar = String(row[16]);
+                    });
                     const layout = { id: header.id_layout, name: header.nama_layout, company: header.perusahaan,
                         pic: header.pic, width: header.panjang, depth: header.lebar, objects,
                         revision: revisions.has(header.id_layout) ? revisions.get(header.id_layout) : 0 };
@@ -1647,7 +2153,8 @@
                             blok: row[9],
                             level: row[10],
                             zona: row[11] || '',
-                            isLocked: Boolean(row[12])
+                            isLocked: Boolean(row[12]),
+                            tinggi: row[13], buka: row[14], isi: row[15], gambar: row[16]
                         }));
                         onSuccess({ header: record.header, details: details });
                     } else if (fnName === 'simpanLayoutLengkap') {
@@ -1843,16 +2350,36 @@
                 document.querySelectorAll('[data-layout-expand]').forEach(button => button.classList.remove('hidden'));
             }
             const catalog = document.getElementById('assetCatalog');
-            Object.entries(ASSET_CATALOG).forEach(([type, asset]) => {
-                const button = document.createElement('button');
-                button.type = 'button';
-                button.className = 'bg-white hover:bg-slate-100 border border-gray-200 p-2 rounded-lg text-xs font-medium';
-                button.textContent = asset.label;
-                button.title = type === 'Atap' ? 'Dimulai sesuai ukuran gudang; dapat diubah melalui Edit Detail' :
-                    `Ukuran awal ${asset.p} x ${asset.l} m; dapat diubah melalui Edit Detail`;
-                button.addEventListener('click', () => tambahElemen(type,
-                    type === 'Atap' ? activeDimensi.p : asset.p, type === 'Atap' ? activeDimensi.l : asset.l));
-                catalog.appendChild(button);
+            catalog.className = 'space-y-2';
+            const grouped = new Set(ASSET_GROUPS.reduce((all, group) => all.concat(group[1]), []));
+            const groups = ASSET_GROUPS.concat([['Lainnya', Object.keys(ASSET_CATALOG).filter(type => !grouped.has(type))]]);
+            groups.forEach(([title, types]) => {
+                if (!types.length) return;
+                const details = document.createElement('details');
+                details.className = 'border border-gray-200 rounded-lg bg-slate-50';
+                const summary = document.createElement('summary');
+                summary.className = 'px-2 py-1.5 text-xs font-bold text-gray-600 cursor-pointer';
+                summary.textContent = `${title} (${types.length})`;
+                details.appendChild(summary);
+                const grid = document.createElement('div');
+                grid.className = 'grid grid-cols-2 gap-2 p-2';
+                types.forEach(type => {
+                    const asset = ASSET_CATALOG[type];
+                    if (!asset) return;
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'bg-white hover:bg-slate-100 border border-gray-200 p-2 rounded-lg text-xs font-medium';
+                    button.textContent = asset.label;
+                    button.title = type === 'Atap' ? 'Dimulai sesuai ukuran gudang; dapat diubah melalui Edit Detail' :
+                        `Ukuran awal ${asset.p} x ${asset.l} m; dapat diubah melalui Edit Detail`;
+                    button.addEventListener('click', () => {
+                        if (type === 'Ikon_Kustom') { bukaIkonKustom(); return; }
+                        tambahElemen(type, type === 'Atap' ? activeDimensi.p : asset.p, type === 'Atap' ? activeDimensi.l : asset.l);
+                    });
+                    grid.appendChild(button);
+                });
+                details.appendChild(grid);
+                catalog.appendChild(details);
             });
             const prof = getCompanyProfile();
             activeLayoutMeta.perusahaan = prof.perusahaan;
@@ -1860,6 +2387,187 @@
             document.getElementById('lblPerusahaanHeader').innerText = prof.perusahaan;
             muatDaftarLayout();
         });
+
+        function kompresGambarIkon(file, callback, onError) {
+            const reader = new FileReader();
+            reader.onerror = () => onError('Gagal membaca gambar.');
+            reader.onload = () => {
+                const image = new Image();
+                image.onerror = () => onError('File bukan gambar yang valid.');
+                image.onload = () => {
+                    for (let size = 128; size >= 32; size -= 16) {
+                        const scale = Math.min(1, size / Math.max(image.width, image.height));
+                        const c = document.createElement('canvas');
+                        c.width = Math.max(1, Math.round(image.width * scale));
+                        c.height = Math.max(1, Math.round(image.height * scale));
+                        const ctx = c.getContext('2d');
+                        ctx.drawImage(image, 0, 0, c.width, c.height);
+                        let out = c.toDataURL('image/webp', 0.7);
+                        if (!out.startsWith('data:image/webp')) out = c.toDataURL('image/jpeg', 0.7);
+                        if (out.length <= 7500) { callback(out); return; }
+                    }
+                    onError('Gambar terlalu kompleks. Gunakan gambar yang lebih sederhana.');
+                };
+                image.src = reader.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function bukaIkonKustom() {
+            if (!canvas) { sonnerToast.info('Buka atau buat layout terlebih dahulu.'); return; }
+            let gambar = '';
+            bukaModalClean({
+                title: 'Ikon Kustom (Cari di Google)',
+                subtitle: 'Cari gambar di Google, simpan/salin gambarnya, lalu tempel (Ctrl+V) atau unggah di sini.',
+                bodyHtml: `
+                    <div class="space-y-3 text-sm">
+                        <div class="flex gap-2">
+                            <input id="ik-query" class="flex-1 px-3 py-2 border border-gray-300 rounded-xl" placeholder="Misal: forklift listrik tampak atas">
+                            <button type="button" id="ik-google" class="px-3 py-2 bg-blue-600 text-white rounded-xl font-bold">Cari di Google</button>
+                        </div>
+                        <div id="ik-drop" tabindex="0" class="border-2 border-dashed border-gray-300 rounded-xl p-4 text-center text-gray-500">
+                            Tempel gambar di sini (Ctrl+V) atau
+                            <input id="ik-file" type="file" accept="image/*" class="block mx-auto mt-2 text-xs">
+                        </div>
+                        <img id="ik-preview" class="hidden mx-auto max-h-32 border rounded" alt="Pratinjau">
+                        <div class="grid grid-cols-2 gap-3">
+                            <div><label class="block text-xs font-bold text-gray-600 uppercase mb-1">Lebar (m)</label>
+                                <input id="ik-p" type="number" step="0.1" min="0.1" value="1" class="w-full px-3 py-2 border border-gray-300 rounded-xl"></div>
+                            <div><label class="block text-xs font-bold text-gray-600 uppercase mb-1">Tinggi (m)</label>
+                                <input id="ik-h" type="number" step="0.1" min="0.1" value="1" class="w-full px-3 py-2 border border-gray-300 rounded-xl"></div>
+                        </div>
+                        <p class="text-[11px] text-gray-500">Gambar otomatis dikecilkan dan tampil di 3D serta laporan. Pastikan Anda berhak memakai gambar tersebut.</p>
+                    </div>`,
+                confirmText: 'Tambahkan',
+                onConfirm: (showError) => {
+                    if (!gambar) { showError('Pilih atau tempel gambar terlebih dahulu.'); return false; }
+                    const p = parseFloat(document.getElementById('ik-p').value);
+                    const h = parseFloat(document.getElementById('ik-h').value);
+                    if (!(p > 0) || !(h > 0)) { showError('Ukuran harus lebih dari 0.'); return false; }
+                    tambahElemen('Ikon_Kustom', p, p, { gambar: gambar, tinggi: h });
+                }
+            });
+            const setFile = file => {
+                if (!file) return;
+                kompresGambarIkon(file, out => {
+                    gambar = out;
+                    const preview = document.getElementById('ik-preview');
+                    preview.src = out;
+                    preview.classList.remove('hidden');
+                }, message => sonnerToast.error(message));
+            };
+            document.getElementById('ik-google').addEventListener('click', () => {
+                const query = document.getElementById('ik-query').value.trim() || 'warehouse icon';
+                const opened = window.open('https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(query), '_blank', 'noopener');
+                if (!opened) sonnerToast.info('Pop-up diblokir. Izinkan pop-up atau cari manual di google.com.');
+            });
+            document.getElementById('ik-file').addEventListener('change', event => setFile(event.target.files[0]));
+            document.addEventListener('paste', function handler(event) {
+                if (!document.getElementById('ik-drop')) { document.removeEventListener('paste', handler); return; }
+                const item = Array.from((event.clipboardData && event.clipboardData.items) || []).find(entry => entry.type.startsWith('image/'));
+                if (item) setFile(item.getAsFile());
+            });
+        }
+
+        function analisaLayoutGudang(pertanyaan) {
+            const meter = value => value / PIXEL_PER_METER;
+            const items = canvas.getObjects().filter(obj => obj.customTipe && obj.customTipe !== 'Indikator').map(obj => {
+                const box = obj.getBoundingRect(true, true);
+                return { obj, tipe: obj.customTipe, x1: meter(box.left - WAREHOUSE_MARGIN_PX), y1: meter(box.top - WAREHOUSE_MARGIN_PX),
+                    x2: meter(box.left + box.width - WAREHOUSE_MARGIN_PX), y2: meter(box.top + box.height - WAREHOUSE_MARGIN_PX) };
+            });
+            const count = (...types) => items.filter(item => types.indexOf(item.tipe) !== -1);
+            const racks = count('Rak', 'Rak_Stacking');
+            const area = activeDimensi.p * activeDimensi.l;
+            const rackArea = racks.reduce((sum, item) => sum + (item.x2 - item.x1) * (item.y2 - item.y1), 0);
+            const temuan = [];
+            const add = (level, text) => temuan.push({ level, text });
+            const utilisasi = area ? rackArea / area * 100 : 0;
+            add(utilisasi > 50 ? 'warn' : 'info', `Luas gudang ${area.toFixed(0)} m², ${racks.length} rak menempati ${rackArea.toFixed(0)} m² (${utilisasi.toFixed(1)}%). Rasio ideal sekitar 30-50% agar lorong cukup.`);
+            const levels = racks.reduce((sum, item) => sum + Math.max(1, parseInt(item.obj.rakLevel, 10) || 1), 0);
+            add('info', `Total ${levels} tingkat rak (estimasi ${levels * Math.max(1, Math.round((racks.length ? rackArea / racks.length : 0) / 1.2))} posisi pallet kasar).`);
+            let minGap = Infinity, overlap = 0;
+            for (let i = 0; i < racks.length; i++) {
+                for (let j = i + 1; j < racks.length; j++) {
+                    const a = racks[i], b = racks[j];
+                    const ox = Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1);
+                    const oy = Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1);
+                    if (ox > 0.05 && oy > 0.05) { overlap++; continue; }
+                    if (oy > 0.5 && ox < 0) minGap = Math.min(minGap, -ox);
+                    if (ox > 0.5 && oy < 0) minGap = Math.min(minGap, -oy);
+                }
+            }
+            if (overlap) add('bad', `${overlap} pasang rak saling tumpang tindih. Geser agar tidak bertabrakan.`);
+            if (minGap !== Infinity) {
+                const forklift = count('Forklift').length > 0;
+                if (minGap < 1) add('bad', `Lorong tersempit hanya ${minGap.toFixed(2)} m, terlalu sempit untuk orang.`);
+                else if (forklift && minGap < 2.8) add('warn', `Lorong tersempit ${minGap.toFixed(2)} m; forklift umumnya butuh sekitar 2.8-3.5 m.`);
+                else add('ok', `Lorong tersempit ${minGap.toFixed(2)} m, cukup.`);
+            }
+            const exits = count('Exit_Dinamis', 'Gerbang', 'Pintu_Geser');
+            add(exits.length >= 2 ? 'ok' : 'bad', exits.length >= 2 ? `${exits.length} pintu keluar/gerbang tersedia.` : 'Kurang dari 2 pintu keluar/gerbang. Tambahkan jalur evakuasi kedua.');
+            const apar = count('APAR');
+            if (!apar.length) add('bad', 'Belum ada APAR.');
+            else {
+                let covered = 0, total = 0;
+                for (let x = 2.5; x < activeDimensi.p; x += 5) {
+                    for (let y = 2.5; y < activeDimensi.l; y += 5) {
+                        total++;
+                        if (apar.some(item => Math.hypot((item.x1 + item.x2) / 2 - x, (item.y1 + item.y2) / 2 - y) <= 15)) covered++;
+                    }
+                }
+                const pct = total ? covered / total * 100 : 100;
+                add(pct >= 95 ? 'ok' : 'warn', `${apar.length} APAR menjangkau ${pct.toFixed(0)}% area dalam radius 15 m.`);
+            }
+            if (!count('Hydrant').length && area > 500) add('warn', 'Gudang besar belum memiliki hydrant.');
+            if (!count('CCTV').length) add('info', 'Belum ada CCTV. Pertimbangkan area pintu, loading dock, dan lorong utama.');
+            if (!count('Toilet', 'Pintu_Toilet').length) add('info', 'Belum ada toilet.');
+            if (!count('Loading_Dinamis').length) add('info', 'Belum ada area loading/unloading.');
+            const roof = count('Atap')[0];
+            const roofHeight = roof ? tinggiAsli(roof.obj, 4.2) : 0;
+            const tallRack = racks.reduce((max, item) => Math.max(max, tinggiAsli(item.obj, Math.max(1, parseInt(item.obj.rakLevel, 10) || 1) * 1.5)), 0);
+            if (roof && tallRack > roofHeight - 0.5) add('bad', `Rak tertinggi ${tallRack.toFixed(1)} m hampir/menembus atap ${roofHeight.toFixed(1)} m (sisakan clearance sprinkler ≥0.5 m).`);
+            const zoneA = racks.filter(item => item.obj.rakZona === 'A');
+            const docks = count('Loading_Dinamis', 'Staging_Dinamis');
+            if (zoneA.length && docks.length) {
+                const far = (zoneA.reduce((s, r) => s + Math.hypot((r.x1 + r.x2) / 2 - (docks[0].x1 + docks[0].x2) / 2, (r.y1 + r.y2) / 2 - (docks[0].y1 + docks[0].y2) / 2), 0) / zoneA.length);
+                add('info', `Rata-rata jarak rak Zona A (fast moving) ke area loading: ${far.toFixed(1)} m. Semakin dekat semakin efisien.`);
+            }
+            const q = String(pertanyaan || '').toLowerCase();
+            const topik = [['lorong|jarak|forklift', /lorong|tersempit|forklift/], ['apar|hydrant|k3|evakuasi|aman|exit|pintu', /APAR|hydrant|keluar|CCTV|toilet/i],
+                ['rak|kapasitas|pallet|luas|utilisasi', /rak|Luas|tingkat/i]];
+            const relevan = topik.find(entry => new RegExp(entry[0]).test(q));
+            return relevan ? temuan.filter(item => relevan[1].test(item.text)).concat(temuan.filter(item => !relevan[1].test(item.text) && item.level !== 'info')) : temuan;
+        }
+
+        function bukaAsistenAnalisa() {
+            if (!canvas) { sonnerToast.info('Buka atau buat layout terlebih dahulu.'); return; }
+            bukaModalClean({
+                title: 'Asisten Analisa Layout',
+                subtitle: 'Analisa otomatis berbasis aturan (bukan model AI eksternal, bukan audit K3 resmi).',
+                maxWidth: 'max-w-2xl',
+                showCancel: false,
+                confirmText: 'Tutup',
+                bodyHtml: `
+                    <div class="space-y-3 text-sm">
+                        <div class="flex gap-2">
+                            <input id="ai-q" class="flex-1 px-3 py-2 border border-gray-300 rounded-xl" placeholder="Tanya: lorong forklift aman? kapasitas rak? APAR cukup?">
+                            <button type="button" id="ai-run" class="px-3 py-2 bg-brand-dark text-white rounded-xl font-bold">Analisa</button>
+                        </div>
+                        <div id="ai-out" class="space-y-1 max-h-96 overflow-y-auto"></div>
+                    </div>`,
+                onConfirm: () => {}
+            });
+            const run = () => {
+                const colors = { ok: 'bg-green-50 text-green-800', warn: 'bg-yellow-50 text-yellow-800', bad: 'bg-red-50 text-red-800', info: 'bg-slate-50 text-slate-700' };
+                const icons = { ok: '✔', warn: '⚠', bad: '✖', info: 'ℹ' };
+                document.getElementById('ai-out').innerHTML = analisaLayoutGudang(document.getElementById('ai-q').value)
+                    .map(item => `<div class="px-3 py-2 rounded-lg ${colors[item.level]}">${icons[item.level]} ${escapeLayoutHtml(item.text)}</div>`).join('');
+            };
+            document.getElementById('ai-run').addEventListener('click', run);
+            document.getElementById('ai-q').addEventListener('keydown', event => { if (event.key === 'Enter') run(); });
+            run();
+        }
 
         function buatLayoutBaru() {
             const prof = getCompanyProfile();
@@ -2078,6 +2786,9 @@
                 height: container.clientHeight,
                 selection: modeKerja === 'edit',
                 preserveObjectStacking: true
+            });
+            canvas.on('after:render', opt => {
+                if (opt && opt.ctx) applyWatermark(opt.ctx, opt.ctx.canvas.width, opt.ctx.canvas.height);
             });
 
             const marginPx = WAREHOUSE_MARGIN_PX;
@@ -2565,6 +3276,10 @@
                         blok: obj.customTipe === 'Teks' ? (obj.text || obj.rakBlok || '') : (obj.rakBlok || ''),
                         level: obj.rakLevel || '',
                         zona: obj.rakZona || '',
+                        tinggi: obj.tinggi || 0,
+                        buka: Boolean(obj.bukaPintu),
+                        isi: Boolean(obj.isiBox),
+                        gambar: obj.gambar || '',
                         isLocked: Boolean(obj.isLocked)
                     });
                 }
@@ -2863,11 +3578,31 @@
                                 <input id="ed-l" type="number" step="0.1" min="0.1" class="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm focus:outline-none focus:border-brand-dark" value="${lSaatIni}">
                             </div>
                         </div>
+                        <div class="grid grid-cols-2 gap-3 pt-1">
+                            <div>
+                                <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Tinggi (m, 0 = standar)</label>
+                                <input id="ed-tinggi" type="number" step="0.1" min="0" max="200" class="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm focus:outline-none focus:border-brand-dark" value="${activeObj.tinggi || 0}">
+                            </div>
+                            <div class="flex flex-col justify-end gap-1 text-sm text-gray-700">
+                                ${DOOR_TYPES[activeObj.customTipe] ? `<label class="flex items-center gap-2"><input id="ed-buka" type="checkbox" ${activeObj.bukaPintu ? 'checked' : ''}> Pintu terbuka</label>` : ''}
+                                ${activeObj.customTipe === 'Rak' || activeObj.customTipe === 'Rak_Stacking' ? `<label class="flex items-center gap-2"><input id="ed-isi" type="checkbox" ${activeObj.isiBox ? 'checked' : ''}> Isi box di rak</label>` : ''}
+                            </div>
+                        </div>
                     </div>
                 `,
                 confirmText: 'Terapkan',
                 onConfirm: (showError) => {
                     const blok = document.getElementById('ed-blok').value.trim();
+                    const tinggiBaru = parseFloat(document.getElementById('ed-tinggi').value) || 0;
+                    if (tinggiBaru < 0 || tinggiBaru > 200) {
+                        showError('Tinggi harus antara 0 dan 200 meter.');
+                        return false;
+                    }
+                    activeObj.tinggi = tinggiBaru;
+                    const bukaInput = document.getElementById('ed-buka');
+                    if (bukaInput) activeObj.bukaPintu = bukaInput.checked;
+                    const isiInput = document.getElementById('ed-isi');
+                    if (isiInput) activeObj.isiBox = isiInput.checked;
                     const level = isRak ? document.getElementById('ed-level').value.trim() : '';
                     const zona = isRak ? document.getElementById('ed-zona').value : '';
                     const pBaru = parseFloat(document.getElementById('ed-p').value);
@@ -2950,7 +3685,7 @@
                 canvas.requestRenderAll();
                 hitungSisaLuas();
                 saveHistorySnapshot();
-            }, ['customTipe', 'dataMeterP', 'dataMeterL', 'rakBlok', 'rakLevel', 'rakZona']);
+            }, ['customTipe', 'dataMeterP', 'dataMeterL', 'rakBlok', 'rakLevel', 'rakZona', 'tinggi', 'bukaPintu', 'isiBox', 'gambar']);
         }
 
         window.addEventListener('keydown', function(e) {
@@ -2978,7 +3713,7 @@
                     activeObject.clone(function(cloned) {
                         _clipboard = cloned;
                         sonnerToast.success('Elemen Tersalin', { duration: 1200 });
-                    }, ['customTipe', 'dataMeterP', 'dataMeterL', 'rakBlok', 'rakLevel', 'rakZona']);
+                    }, ['customTipe', 'dataMeterP', 'dataMeterL', 'rakBlok', 'rakLevel', 'rakZona', 'tinggi', 'bukaPintu', 'isiBox', 'gambar']);
                 }
             }
             // Paste (Ctrl+V)
@@ -3024,7 +3759,7 @@
                         canvas.requestRenderAll();
                         hitungSisaLuas();
                         saveHistorySnapshot();
-                    }, ['customTipe', 'dataMeterP', 'dataMeterL', 'rakBlok', 'rakLevel', 'rakZona']);
+                    }, ['customTipe', 'dataMeterP', 'dataMeterL', 'rakBlok', 'rakLevel', 'rakZona', 'tinggi', 'bukaPintu', 'isiBox', 'gambar']);
                 }
             }
             // Duplikat Cepat (Ctrl+D)
@@ -3380,6 +4115,10 @@
                 rakBlok: opsiRestore && opsiRestore.blok ? opsiRestore.blok : '',
                 rakLevel: opsiRestore && opsiRestore.level ? opsiRestore.level : '',
                 rakZona: opsiRestore && opsiRestore.zona ? opsiRestore.zona : '',
+                tinggi: opsiRestore && Number(opsiRestore.tinggi) > 0 ? Number(opsiRestore.tinggi) : 0,
+                bukaPintu: Boolean(opsiRestore && opsiRestore.buka),
+                isiBox: Boolean(opsiRestore && opsiRestore.isi),
+                gambar: opsiRestore && opsiRestore.gambar ? opsiRestore.gambar : '',
                 isLocked: Boolean(opsiRestore && opsiRestore.isLocked)
             };
 
@@ -4090,6 +4829,7 @@
                 hasil.push({
                     customTipe: obj.customTipe,
                     namaTipe: getNamaTipeManusia(obj.customTipe),
+                    tipe: obj.customTipe,
                     label: isTeks ? (obj.text || obj.rakBlok || 'Teks') : (obj.rakBlok || '-'),
                     detail: detail,
                     posX: relX,
@@ -4099,6 +4839,10 @@
                     luas: luas,
                     level: obj.rakLevel || '',
                     rakZona: obj.rakZona || '',
+                    tinggi: obj.tinggi || 0,
+                    bukaPintu: Boolean(obj.bukaPintu),
+                    isiBox: Boolean(obj.isiBox),
+                    gambar: obj.gambar || '',
                     pallet: pallet,
                     angle: Math.round(obj.angle || 0)
                 });
@@ -4297,16 +5041,29 @@
             let totalPalletSemua = 0;
 
             if (items.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="8" class="py-4 text-center text-gray-400">Belum ada elemen terpasang di denah gudang.</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="9" class="py-4 text-center text-gray-400">Belum ada elemen terpasang di denah gudang.</td></tr>';
             } else {
+                const thumbnails = items.map(it => {
+                    if (it.tipe === 'Teks' || !window.THREE || !THREE.OrbitControls) return '';
+                    try {
+                        if (!layout3d) layout3d = createLayout3d(document.getElementById('layout-3d'));
+                        return layout3d.thumbnail({ customTipe: it.tipe, dataMeterP: parseFloat(it.panjang) || 0.1,
+                            dataMeterL: parseFloat(it.lebar) || 0.1, rakLevel: it.level, rakZona: it.rakZona,
+                            tinggi: it.tinggi, bukaPintu: it.bukaPintu, isiBox: it.isiBox, gambar: it.gambar });
+                    } catch (error) {
+                        return '';
+                    }
+                });
                 items.forEach((it, idx) => {
                     totalLuasSemuaElemen += it.luas;
                     totalPalletSemua += it.pallet;
 
                     const tr = document.createElement('tr');
                     tr.className = idx % 2 === 0 ? 'bg-white' : 'bg-gray-50/70';
+                    const thumb = thumbnails[idx] ? `<img src="${thumbnails[idx]}" alt="" style="width:72px;height:54px;object-fit:contain">` : '-';
                     tr.innerHTML = `
                         <td class="py-1.5 px-2.5 text-center font-semibold text-gray-500">${idx + 1}</td>
+                        <td class="py-1.5 px-2.5 text-center">${thumb}</td>
                         <td class="py-1.5 px-2.5 font-semibold text-gray-900">${escapeReportText(it.namaTipe)}</td>
                         <td class="py-1.5 px-2.5 font-bold text-blue-700">${escapeReportText(it.label)}</td>
                         <td class="py-1.5 px-2.5 text-gray-600">${escapeReportText(it.detail)}</td>
@@ -4321,7 +5078,7 @@
 
             tfoot.innerHTML = `
                 <tr>
-                    <td colspan="6" class="py-2 px-2.5 text-right uppercase text-[10px] tracking-wider">Total Akumulasi (${items.length} Elemen):</td>
+                    <td colspan="7" class="py-2 px-2.5 text-right uppercase text-[10px] tracking-wider">Total Akumulasi (${items.length} Elemen):</td>
                     <td class="py-2 px-2.5 text-right text-blue-800">${totalLuasSemuaElemen.toFixed(2)} m²</td>
                     <td class="py-2 px-2.5 text-right text-amber-800">${totalPalletSemua.toLocaleString('id-ID')} Pallet</td>
                 </tr>
@@ -4403,7 +5160,11 @@
                         obj.rakBlok || '', 
                         obj.rakLevel || '',
                         obj.rakZona || '',
-                        Boolean(obj.isLocked)
+                        Boolean(obj.isLocked),
+                        obj.tinggi || 0,
+                        Boolean(obj.bukaPintu),
+                        Boolean(obj.isiBox),
+                        obj.gambar || ''
                     ]);
                 }
             });

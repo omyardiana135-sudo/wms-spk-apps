@@ -361,17 +361,19 @@ test('3D camera modes and pallet model use the requested controls and dimensions
   const html = fs.readFileSync(path.join(__dirname, 'warehouse-layout.html'), 'utf8');
   const functionText = html.match(/function createLayout3d\(panel\) \{[\s\S]*?\n        \}/)[0];
   const boxes = [];
+  const meshes = [];
+  let gables = 0;
   class Vector {
-    set() {}
+    set(x, y, z) { this.x = x; this.y = y; this.z = z; }
   }
   class Group {
-    constructor() { this.children = []; this.position = new Vector(); this.rotation = {}; this.userData = {}; }
+    constructor() { this.children = []; this.position = new Vector(); this.rotation = {}; this.scale = new Vector(); this.userData = {}; }
     add(obj) { this.children.push(obj); }
     remove(obj) { this.children.splice(this.children.indexOf(obj), 1); }
     traverse(fn) { fn(this); this.children.forEach(child => child.traverse(fn)); }
   }
   class Mesh extends Group {
-    constructor(geometry, material) { super(); this.geometry = geometry; this.material = material; }
+    constructor(geometry, material) { super(); this.geometry = geometry; this.material = material; meshes.push(this); }
   }
   class Controls {
     constructor() { this.mouseButtons = {}; this.touches = {}; this.target = new Vector(); }
@@ -379,7 +381,7 @@ test('3D camera modes and pallet model use the requested controls and dimensions
   }
   const THREE = {
     WebGLRenderer: class {
-      constructor() { this.domElement = { style: {}, addEventListener() {}, toDataURL: () => 'image' }; }
+      constructor() { this.domElement = { style: {}, width: 1200, height: 750, addEventListener() {}, toDataURL: () => 'image' }; }
       setPixelRatio() {} setClearColor() {} setSize() {} render() {}
       getContext() { return { isContextLost: () => false }; }
     },
@@ -391,6 +393,9 @@ test('3D camera modes and pallet model use the requested controls and dimensions
     BoxGeometry: class { constructor(...dimensions) { boxes.push(dimensions); } dispose() {} },
     CylinderGeometry: class { dispose() {} }, TorusGeometry: class { dispose() {} },
     PlaneGeometry: class { dispose() {} },
+    BufferGeometry: class { constructor() { gables++; } setAttribute() {} setIndex() {} computeVertexNormals() {} dispose() {} },
+    BufferAttribute: class {},
+    DoubleSide: 2,
     MeshLambertMaterial: class { dispose() {} },
     MeshBasicMaterial: class { constructor(opts) { this.map = opts.map; } dispose() {} },
     CanvasTexture: class { dispose() {} },
@@ -403,13 +408,16 @@ test('3D camera modes and pallet model use the requested controls and dimensions
   const objects = [pallet];
   const context = vm.createContext({
     THREE, window: { devicePixelRatio: 1 }, ResizeObserver: class { observe() {} },
-    document: { createElement: () => ({ getContext: () => ({ fillRect() {}, fillText() {} }) }) },
+    document: { createElement: () => ({ style: {}, getContext: () => ({ fillRect() {}, fillText() {}, drawImage() {}, save() {}, restore() {},
+      translate() {}, rotate() {}, setTransform() {} }), toDataURL: () => 'image' }) },
     canvas: { getObjects: () => objects, getActiveObject: () => null },
     activeDimensi: { p: 10, l: 10 }, interactionMode: 'rotate',
+    activeLayoutMeta: { nama: 'Layout', perusahaan: 'PT Uji', pic: 'Tim' },
     WAREHOUSE_MARGIN_PX: 80, PIXEL_PER_METER: 40, showRoof3d: false
   });
-  const catalog = html.match(/const ASSET_CATALOG = Object\.assign\(Object\.create\(null\), \{[\s\S]*?\n        \}\);/)[0];
-  vm.runInContext(catalog + '\n' + functionText, context);
+  const catalog = html.match(/const ASSET_CATALOG = Object\.assign[\s\S]*?function tinggiAsli[\s\S]*?\n        \}/)[0];
+  const watermark = html.match(/function applyWatermark\(ctx, width, height\) \{[\s\S]*?\n        \}/)[0];
+  vm.runInContext(catalog + '\n' + watermark + '\n' + functionText, context);
   const scene = context.createLayout3d({ appendChild() {}, clientWidth: 100, clientHeight: 100 });
   scene.setMode('rotate');
   assert.equal(controls.mouseButtons.LEFT, THREE.MOUSE.ROTATE);
@@ -419,22 +427,81 @@ test('3D camera modes and pallet model use the requested controls and dimensions
   assert.equal(controls.mouseButtons.LEFT, null);
   assert.equal(controls.mouseButtons.RIGHT, THREE.MOUSE.ROTATE);
   assert.equal(controls.touches.ONE, THREE.TOUCH.ROTATE);
+  meshes.length = 0;
   assert.equal(scene.capture(), 'image');
-  assert.equal(boxes.length, 9); // Floor plus five boards and three supports.
-  assert.equal(boxes[1][0], 1.2);
-  assert.equal(boxes[6][2], 0.8);
+  assert.equal(meshes.length, 9); // Floor plus five boards and three supports.
+  assert.equal(meshes.some(m => m.scale.x === 1.2), true);
+  assert.equal(meshes.some(m => m.scale.z === 0.8), true);
   const assets = vm.runInContext('Object.entries(ASSET_CATALOG)', context);
   objects.splice(0, objects.length, ...assets.map(([type, asset]) => ({
     customTipe: type, dataMeterP: asset.p, dataMeterL: asset.l, scaleX: 1, scaleY: 1,
     getCenterPoint: () => ({ x: 100, y: 100 })
   })));
-  boxes.length = 0;
+  gables = 0;
   assert.equal(scene.capture(), 'image');
-  assert.equal(boxes.some(d => d[0] === 5 && d[1] === 0.12 && d[2] === 4), false);
-  boxes.length = 0;
+  assert.equal(gables, 0);
   context.showRoof3d = true;
   assert.equal(scene.capture(), 'image');
-  assert.equal(boxes.some(d => d[0] === 5 && d[1] === 0.12 && d[2] === 4), true);
+  assert.equal(gables, 1);
+});
+
+test('walls leave openings for doors and zones get enclosing walls', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'warehouse-layout.html'), 'utf8');
+  const functionText = html.match(/function createLayout3d\(panel\) \{[\s\S]*?\n        \}/)[0];
+  const meshes = [];
+  class Vector { set(x, y, z) { this.x = x; this.y = y; this.z = z; } }
+  class Group {
+    constructor() { this.children = []; this.position = new Vector(); this.rotation = {}; this.scale = new Vector(); this.userData = {}; }
+    add(obj) { this.children.push(obj); }
+    remove(obj) { this.children.splice(this.children.indexOf(obj), 1); }
+    traverse(fn) { fn(this); this.children.forEach(child => child.traverse(fn)); }
+  }
+  class Mesh extends Group {
+    constructor(geometry, material) { super(); this.geometry = geometry; this.material = material; meshes.push(this); }
+  }
+  const THREE = {
+    WebGLRenderer: class {
+      constructor() { this.domElement = { style: {}, width: 1, height: 1, addEventListener() {}, toDataURL: () => 'image' }; }
+      setPixelRatio() {} setClearColor() {} setSize() {} render() {}
+      getContext() { return { isContextLost: () => false }; }
+    },
+    Scene: Group, Group, Mesh,
+    PerspectiveCamera: class { constructor() { this.position = new Vector(); } updateProjectionMatrix() {} },
+    OrbitControls: class { constructor() { this.mouseButtons = {}; this.touches = {}; this.target = new Vector(); } update() {} },
+    HemisphereLight: Group, DirectionalLight: Group,
+    Raycaster: class {}, Vector2: Vector, Vector3: Vector, Plane: class {},
+    BoxGeometry: class { dispose() {} }, CylinderGeometry: class { dispose() {} },
+    MeshLambertMaterial: class { dispose() {} },
+    MOUSE: { PAN: 1, ROTATE: 2 }, TOUCH: { ROTATE: 3, DOLLY_PAN: 4 }
+  };
+  const at = (type, x, y, angle, p, l) => ({ customTipe: type, dataMeterP: p, dataMeterL: l,
+    scaleX: 1, scaleY: 1, angle, getCenterPoint: () => ({ x: 80 + x * 40, y: 80 + y * 40 }) });
+  const objects = [at('Garis', 5, 5, 0, 10, 0.2)];
+  const context = vm.createContext({
+    THREE, window: { devicePixelRatio: 1 }, ResizeObserver: class { observe() {} },
+    document: { createElement: () => ({ style: {}, getContext: () => ({ drawImage() {}, save() {}, restore() {},
+      translate() {}, rotate() {}, setTransform() {} }), toDataURL: () => 'image' }) },
+    canvas: { getObjects: () => objects, getActiveObject: () => null },
+    activeDimensi: { p: 20, l: 20 }, interactionMode: 'rotate', activeLayoutMeta: {},
+    WAREHOUSE_MARGIN_PX: 80, PIXEL_PER_METER: 40, showRoof3d: false
+  });
+  const catalog = html.match(/const ASSET_CATALOG = Object\.assign[\s\S]*?function tinggiAsli[\s\S]*?\n        \}/)[0];
+  const watermark = html.match(/function applyWatermark\(ctx, width, height\) \{[\s\S]*?\n        \}/)[0];
+  vm.runInContext(catalog + '\n' + watermark + '\n' + functionText, context);
+  const scene = context.createLayout3d({ appendChild() {}, clientWidth: 100, clientHeight: 100 });
+  meshes.length = 0;
+  scene.capture();
+  assert.equal(meshes.filter(m => m.scale.z === 0.2 && m.scale.y === 3).length, 1);
+  objects.push(at('Pintu_Geser', 5, 5, 0, 2, 0.2));
+  meshes.length = 0;
+  scene.capture();
+  const wall = meshes.filter(m => m.scale.z === 0.2 && m.scale.y === 3);
+  assert.equal(wall.length, 2);
+  assert.equal(Math.round(wall.reduce((sum, m) => sum + m.scale.x, 0) * 100) / 100, 8);
+  objects.splice(0, objects.length, at('Karantina_Dinamis', 5, 5, 0, 6, 4));
+  meshes.length = 0;
+  scene.capture();
+  assert.equal(meshes.filter(m => m.scale.y === 2.4).length, 4);
 });
 
 test('roof visibility control announces its current state', () => {

@@ -536,13 +536,24 @@ function validateWarehouseLayoutObjects_(objects) {
     'Tiang_Besi', 'Meja_Kantor', 'Kursi_Kantor', 'Pintu_Toilet', 'Loker', 'Forklift',
     'Orang', 'Atap', 'Gerbang', 'Poster_APD', 'Poster_Evakuasi', 'Poster_Forklift',
     'Poster_Kebersihan', 'Wastafel', 'Kran', 'Selang', 'Handpallet', 'TV', 'CCTV',
-    'Monitor', 'Meja_Meeting', 'Lemari', 'Printer', 'Tempat_Sampah', 'Toilet'
+    'Monitor', 'Meja_Meeting', 'Lemari', 'Printer', 'Tempat_Sampah', 'Toilet',
+    'Mobil_CDD', 'Mobil_Bak', 'Truk_Engkel', 'Truk_Fuso', 'Truk_Tronton', 'Truk_Trailer',
+    'Motor', 'Kipas_Angin', 'Exhaust_Hexos', 'AC_Dinding', 'AC_Standing', 'Pintu_Geser',
+    'Lampu_Gudang', 'Lampu_Jalan', 'Dispenser', 'Galon', 'Rak_Sepatu', 'Kanopi', 'Batako',
+    'Atap_Seng', 'Ventilator_Turbin', 'Oven', 'Meja_Stainless', 'Timbangan_Duduk',
+    'Timbangan_Kecil', 'Mesin_Cold_Storage', 'Kompresor', 'Panel_Listrik', 'Pohon_Kurma',
+    'Rumput', 'Sofa', 'Rak_Stacking', 'Box_Karton', 'Ikon_Kustom'
   ];
   const allowedFields = ['tipe', 'left', 'top', 'scaleX', 'scaleY', 'angle',
-    'meter_p', 'meter_l', 'blok', 'level', 'zona', 'isLocked'];
+    'meter_p', 'meter_l', 'blok', 'level', 'zona', 'isLocked', 'tinggi', 'buka', 'isi', 'gambar'];
   objects.forEach(function(object) {
     if (!object || typeof object !== 'object' || Array.isArray(object) ||
         Object.keys(object).some(function(key) { return allowedFields.indexOf(key) === -1; }) ||
+        (object.tinggi != null && (!Number.isFinite(object.tinggi) || object.tinggi < 0 || object.tinggi > 200)) ||
+        (object.buka != null && typeof object.buka !== 'boolean') ||
+        (object.isi != null && typeof object.isi !== 'boolean') ||
+        (object.gambar != null && (typeof object.gambar !== 'string' || object.gambar.length > 8000 ||
+          (object.gambar !== '' && !/^(data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+|https:\/\/[^\s"'<>]+)$/.test(object.gambar)))) ||
         typeof object.tipe !== 'string' || allowedTypes.indexOf(object.tipe) === -1 ||
         !Number.isFinite(object.left) || Math.abs(object.left) > 1000000 ||
         !Number.isFinite(object.top) || Math.abs(object.top) > 1000000 ||

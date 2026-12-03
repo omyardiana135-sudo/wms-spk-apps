@@ -143,7 +143,7 @@
       frame.dataset.dirty = 'false';
       frame.title = 'Editor layout gudang 2D dan 3D';
       frame.className = 'w-full border rounded-xl bg-white';
-      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-downloads allow-modals');
+      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-downloads allow-modals allow-popups allow-popups-to-escape-sandbox');
       frame.srcdoc = html;
       container.appendChild(frame);
       c.appendChild(container);
