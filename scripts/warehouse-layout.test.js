@@ -416,8 +416,7 @@ test('3D camera modes and pallet model use the requested controls and dimensions
     WAREHOUSE_MARGIN_PX: 80, PIXEL_PER_METER: 40, showRoof3d: false
   });
   const catalog = html.match(/const ASSET_CATALOG = Object\.assign[\s\S]*?function tinggiAsli[\s\S]*?\n        \}/)[0];
-  const watermark = html.match(/function applyWatermark\(ctx, width, height\) \{[\s\S]*?\n        \}/)[0];
-  vm.runInContext(catalog + '\n' + watermark + '\n' + functionText, context);
+  vm.runInContext(catalog + '\n' + functionText, context);
   const scene = context.createLayout3d({ appendChild() {}, clientWidth: 100, clientHeight: 100 });
   scene.setMode('rotate');
   assert.equal(controls.mouseButtons.LEFT, THREE.MOUSE.ROTATE);
@@ -486,8 +485,7 @@ test('walls leave openings for doors and zones get enclosing walls', () => {
     WAREHOUSE_MARGIN_PX: 80, PIXEL_PER_METER: 40, showRoof3d: false
   });
   const catalog = html.match(/const ASSET_CATALOG = Object\.assign[\s\S]*?function tinggiAsli[\s\S]*?\n        \}/)[0];
-  const watermark = html.match(/function applyWatermark\(ctx, width, height\) \{[\s\S]*?\n        \}/)[0];
-  vm.runInContext(catalog + '\n' + watermark + '\n' + functionText, context);
+  vm.runInContext(catalog + '\n' + functionText, context);
   const scene = context.createLayout3d({ appendChild() {}, clientWidth: 100, clientHeight: 100 });
   meshes.length = 0;
   scene.capture();
