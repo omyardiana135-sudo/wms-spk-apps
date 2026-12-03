@@ -1768,7 +1768,11 @@
 
     var palletLabelBatches = [];
     var palletLabelSaving = false;
+    var palletLabelTab = 'form';
     var palletLabelLoadSequence = 0;
+    var palletLabelHistoryRequest = null;
+    var palletLabelHistoryRendered = false;
+    var palletLabelDeferredBatches = null;
     var PALLET_LABEL_PENDING_KEY = SESSION_KEY + '_pending_pallet_labels';
 
     function renderPalletLabel(c) {
@@ -1780,11 +1784,16 @@
           return '<option value="' + esc(item.id) + '">' + esc(item.code + ' - ' + item.name) + '</option>';
         }).join('');
       var logoNotice = getComp().logoDataUrl ? '' : '<p class="rounded-xl bg-amber-50 border border-amber-200 p-3 text-amber-800">Logo perusahaan belum tersedia. Unggah logo PT Solusi Pangan Kita di Pengaturan agar tercetak pada label.</p>';
+      palletLabelHistoryRendered = false;
+      palletLabelDeferredBatches = null;
       c.innerHTML = et('section', 'rounded-2xl border bg-white p-5 space-y-4 text-xs',
         et('div', '', et('h2', 'text-sm font-bold', 'Cetak Label Pallet Bahan Baku A4') +
           et('p', 'mt-1 text-slate-500', 'Nomor pallet dapat sama untuk SKU berbeda. Kombinasi nomor dan SKU yang sama tidak dapat disimpan dua kali. Label lama tidak otomatis masuk riwayat; periksa agar tidak terpakai kembali.') +
           et('p', 'mt-1 text-amber-700 font-semibold', 'Simpan dan cetak label belum mencatat pallet atau mengubah stok sistem. Tabel stok dan QC pada label diisi manual.')) +
-        logoNotice +
+        '<div role="tablist" aria-label="Label pallet" class="flex flex-wrap gap-2">' +
+          '<button id="pl-tab-button-form" type="button" role="tab" onclick="switchPalletLabelTab(\'form\')">Buat Label</button>' +
+          '<button id="pl-tab-button-history" type="button" role="tab" onclick="switchPalletLabelTab(\'history\')">Riwayat Label</button></div>' +
+        '<div id="pl-tab-form" role="tabpanel" class="space-y-4">' + logoNotice +
         '<form onsubmit="printPalletLabels(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">' +
           '<label class="font-semibold">Kode SKU<input id="pl-sku" list="pl-sku-options" maxlength="60" required onchange="fillPalletSku()" class="mt-1 w-full rounded-xl border px-3 py-2 font-normal" /><datalist id="pl-sku-options">' + skuOptions + '</datalist></label>' +
           '<label class="font-semibold">Nama SKU<input id="pl-name" maxlength="100" required class="mt-1 w-full rounded-xl border px-3 py-2 font-normal" /></label>' +
@@ -1802,51 +1811,110 @@
           '<div class="sm:col-span-2 lg:col-span-3 flex gap-2"><button type="submit" class="rounded-xl bg-blue-700 px-5 py-2.5 font-semibold text-white cursor-pointer">Simpan &amp; Cetak</button>' +
           '<button type="button" onclick="savePalletLabelForm(false)" class="rounded-xl border px-5 py-2.5 font-semibold cursor-pointer">Simpan</button></div>' +
           '<div id="pallet-label-save-status" role="status" aria-live="polite" class="sm:col-span-2 lg:col-span-3 text-slate-600"></div>' +
-        '</form>' +
-        '<div class="border-t pt-4"><div class="flex justify-between gap-2"><h3 class="font-bold text-sm">Riwayat Label</h3>' +
+        '</form></div>' +
+        '<div id="pl-tab-history" role="tabpanel"><div class="flex justify-between gap-2"><h3 class="font-bold text-sm">Riwayat Label</h3>' +
         '<button type="button" onclick="loadPalletLabelBatches()" class="rounded-lg border px-3 py-1.5 font-semibold cursor-pointer">Muat ulang</button></div>' +
-        '<div id="pallet-label-history" class="mt-3 space-y-3">Memuat riwayat...</div></div>'
+        '<p id="pallet-label-history-status" role="status" aria-live="polite" class="mt-2 text-slate-500">Memuat riwayat...</p>' +
+        '<div id="pallet-label-history" onfocusout="setTimeout(applyDeferredPalletLabels, 0)" class="mt-3 space-y-3"></div></div>'
       );
+      switchPalletLabelTab(palletLabelTab);
       loadPalletLabelBatches();
     }
 
-    function loadPalletLabelBatches() {
+    function switchPalletLabelTab(tab) {
+      palletLabelTab = tab === 'history' ? 'history' : 'form';
+      ['form', 'history'].forEach(function(name) {
+        var active = palletLabelTab === name;
+        var panel = $('pl-tab-' + name), button = $('pl-tab-button-' + name);
+        if (panel) panel.classList.toggle('hidden', !active);
+        if (button) {
+          button.setAttribute('aria-selected', active ? 'true' : 'false');
+          button.className = 'rounded-xl px-4 py-2 font-semibold cursor-pointer ' +
+            (active ? 'bg-blue-700 text-white' : 'border bg-white text-slate-700');
+        }
+      });
+      if (palletLabelTab === 'history') loadPalletLabelBatches();
+    }
+
+    function loadPalletLabelBatches(force, quiet) {
       var userId = state.currentUserId;
       if (!state.isAuthenticated || !userId) return Promise.resolve();
+      if (palletLabelHistoryRequest && palletLabelHistoryRequest.userId === userId) {
+        if (force) return palletLabelHistoryRequest.promise.then(function() { return loadPalletLabelBatches(); });
+        return palletLabelHistoryRequest.promise;
+      }
       var sequence = ++palletLabelLoadSequence;
-      return callBackendApiWithBusyRetry('getPalletLabelBatches', {}, 5, function() {
+      var request = callBackendApiWithBusyRetry('getPalletLabelBatches', {}, 5, function() {
         if (sequence !== palletLabelLoadSequence) return;
-        var target = $('pallet-label-history');
+        var target = $('pallet-label-history-status');
         if (target) target.textContent = 'Database sedang sibuk, mencoba memuat riwayat kembali...';
       }, 'Sesi telah berakhir.').then(function(result) {
         if (!state.isAuthenticated || state.currentUserId !== userId || sequence !== palletLabelLoadSequence) return;
         if (!result || !result.ok || !Array.isArray(result.batches)) throw new Error(result && result.error || 'Respons riwayat tidak valid.');
-        palletLabelBatches = result.batches;
-        renderPalletLabelHistory();
+        var status = $('pallet-label-history-status');
+        if (status) status.textContent = 'Riwayat diperbarui otomatis.';
+        if (!palletLabelHistoryRendered || JSON.stringify(palletLabelBatches) !== JSON.stringify(result.batches)) {
+          palletLabelDeferredBatches = result.batches;
+          applyDeferredPalletLabels();
+        } else {
+          palletLabelDeferredBatches = null;
+        }
       }).catch(function(error) {
         if (!state.isAuthenticated || state.currentUserId !== userId || sequence !== palletLabelLoadSequence) return;
-        var target = $('pallet-label-history');
+        var target = $('pallet-label-history-status');
         if (target) target.textContent = 'Riwayat gagal dimuat: ' + (error.message || 'Periksa koneksi.');
-        showToast('Riwayat Label Gagal', error.message || 'Periksa koneksi.', 'error');
+        if (!quiet) showToast('Riwayat Label Gagal', error.message || 'Periksa koneksi.', 'error');
+      }).finally(function() {
+        if (palletLabelHistoryRequest && palletLabelHistoryRequest.sequence === sequence) palletLabelHistoryRequest = null;
       });
+      palletLabelHistoryRequest = { userId: userId, sequence: sequence, promise: request };
+      return request;
     }
 
-    function renderPalletLabelHistory() {
+    function applyDeferredPalletLabels() {
+      if (!palletLabelDeferredBatches) return;
+      var target = $('pallet-label-history');
+      if (!target) return;
+      var active = document.activeElement;
+      if (active && typeof target.contains === 'function' && target.contains(active) &&
+          ['INPUT', 'SELECT', 'TEXTAREA'].indexOf(active.tagName) !== -1) {
+        var status = $('pallet-label-history-status');
+        if (status) status.textContent = 'Ada riwayat baru; tampilan diperbarui setelah selesai mengisi.';
+        return;
+      }
+      var values = Object.create(null);
+      palletLabelBatches.forEach(function(batch, index) {
+        var select = $('pl-history-select-' + index), copies = $('pl-history-copies-' + index), add = $('pl-history-add-' + index);
+        if (select && copies && add) values[batch.id] = { select: select.value, copies: copies.value, add: add.value };
+      });
+      palletLabelBatches = palletLabelDeferredBatches;
+      palletLabelDeferredBatches = null;
+      renderPalletLabelHistory(values);
+      palletLabelHistoryRendered = true;
+      var status = $('pallet-label-history-status');
+      if (status) status.textContent = 'Riwayat diperbarui otomatis.';
+    }
+
+    function renderPalletLabelHistory(values) {
       var target = $('pallet-label-history');
       if (!target) return;
       target.innerHTML = palletLabelBatches.slice().reverse().map(function(batch) {
         var index = palletLabelBatches.indexOf(batch);
         var numbers = palletNumbers(batch.start, batch.count);
         if (!numbers) return '<div class="text-rose-700">Data nomor label tidak valid.</div>';
-        var options = '<option value="ALL">Semua ' + numbers.length + ' nomor</option>' +
-          numbers.map(function(number, i) { return '<option value="' + i + '">' + esc(number) + '</option>'; }).join('');
+        var saved = values && values[batch.id];
+        var selection = saved ? saved.select : 'ALL';
+        if (selection !== 'ALL' && !(/^\d+$/.test(selection) && numbers[Number(selection)])) selection = '';
+        var options = (selection === '' ? '<option value="" disabled selected>Pilih nomor</option>' : '') +
+          '<option value="ALL"' + (selection === 'ALL' ? ' selected' : '') + '>Semua ' + numbers.length + ' nomor</option>' +
+          numbers.map(function(number, i) { return '<option value="' + i + '"' + (selection === String(i) ? ' selected' : '') + '>' + esc(number) + '</option>'; }).join('');
         return '<div class="rounded-xl border p-3 space-y-2"><div class="font-bold">' + esc(batch.data.name) +
           ' (' + esc(batch.data.sku) + ')</div><div>' + esc(numbers[0]) + ' – ' + esc(numbers[numbers.length - 1]) +
           ' · ' + esc(batch.createdAt) + '</div><div class="flex flex-wrap gap-2 items-end">' +
           '<label>Nomor untuk cetak ulang<select id="pl-history-select-' + index + '" class="block border rounded-lg p-2">' + options + '</select></label>' +
-          '<label>Salinan per nomor<input id="pl-history-copies-' + index + '" type="number" min="1" max="200" value="1" class="block border rounded-lg p-2 w-24" /></label>' +
+          '<label>Salinan per nomor<input id="pl-history-copies-' + index + '" type="number" min="1" max="200" value="' + esc(saved ? saved.copies : '1') + '" class="block border rounded-lg p-2 w-24" /></label>' +
           '<button type="button" onclick="reprintPalletLabelBatch(' + index + ')" class="rounded-lg bg-blue-700 text-white px-3 py-2 cursor-pointer">Cetak Ulang</button>' +
-          '<label>Jumlah pallet baru<input id="pl-history-add-' + index + '" type="number" min="1" max="200" value="1" class="block border rounded-lg p-2 w-24" /></label>' +
+          '<label>Jumlah pallet baru<input id="pl-history-add-' + index + '" type="number" min="1" max="200" value="' + esc(saved ? saved.add : '1') + '" class="block border rounded-lg p-2 w-24" /></label>' +
           '<button type="button" onclick="extendPalletLabelBatch(' + index + ')" class="rounded-lg border px-3 py-2 cursor-pointer">Tambah &amp; Cetak</button></div></div>';
       }).join('') || '<p class="text-slate-500">Belum ada label tersimpan.</p>';
     }
@@ -1895,7 +1963,7 @@
         if (currentStatus) currentStatus.textContent = 'Label tersimpan.';
         showToast('Label Tersimpan', 'Label tersimpan untuk cetak ulang; stok tidak berubah.', 'success');
         onSaved(result.batch);
-        return loadPalletLabelBatches();
+        return loadPalletLabelBatches(true);
       }).catch(function(error) {
         if (!state.isAuthenticated || state.currentUserId !== userId) return;
         var currentStatus = $('pallet-label-save-status');

@@ -109,7 +109,7 @@ test('slow background spreadsheet pulls do not queue overlapping requests', asyn
 
 test('scheduled background pulls pause on the pallet label screen or while saving', () => {
   const { c } = app();
-  let init, scheduled, pulls = 0;
+  let init, scheduled, pulls = 0, labelPulls = 0;
   c.window.addEventListener = (name, handler) => { if (name === 'DOMContentLoaded') init = handler; };
   c.location = { hash: '' };
   c.navigator = {};
@@ -118,6 +118,8 @@ test('scheduled background pulls pause on the pallet label screen or while savin
   c.setInterval = (callback, delay) => { if (delay === 10000) scheduled = callback; };
   c.setTimeout = () => 1;
   c.palletLabelSaving = false;
+  c.palletLabelTab = 'form';
+  c.loadPalletLabelBatches = () => { labelPulls++; };
   vm.runInContext(workflows, c);
   for (const name of ['applyUiPreferences', 'renderApp', 'setupTeamChatSync', 'updateDigitalClock',
     'updateChatBadge', 'pullTeamMessages', 'enhanceSearchableSelects']) c[name] = () => {};
@@ -126,6 +128,13 @@ test('scheduled background pulls pause on the pallet label screen or while savin
   c.state.isAuthenticated = true;
   c.state.activeMenu = 'pallet-label';
   scheduled();
+  assert.equal(labelPulls, 0);
+  c.palletLabelTab = 'history';
+  scheduled();
+  assert.equal(labelPulls, 1);
+  c.palletLabelSaving = true;
+  scheduled();
+  assert.equal(labelPulls, 1);
   c.state.activeMenu = 'inventory';
   c.palletLabelSaving = true;
   scheduled();
@@ -133,6 +142,112 @@ test('scheduled background pulls pause on the pallet label screen or while savin
   c.palletLabelSaving = false;
   scheduled();
   assert.equal(pulls, 1);
+});
+
+test('pallet history tabs switch without recreating the form', () => {
+  const { c, nodes } = app();
+  vm.runInContext(operations, c);
+  for (const name of ['form', 'history']) {
+    nodes['pl-tab-' + name] = element();
+    nodes['pl-tab-button-' + name] = { setAttribute(key, value) { this[key] = value; } };
+  }
+  nodes['pl-name'] = { value: 'Draft name' };
+  let loads = 0;
+  c.loadPalletLabelBatches = () => { loads++; };
+  c.switchPalletLabelTab('history');
+  assert.equal(nodes['pl-tab-form'].classList.contains('hidden'), true);
+  assert.equal(nodes['pl-tab-history'].classList.contains('hidden'), false);
+  assert.equal(nodes['pl-tab-button-history']['aria-selected'], 'true');
+  c.switchPalletLabelTab('form');
+  assert.equal(nodes['pl-name'].value, 'Draft name');
+  assert.equal(loads, 1);
+});
+
+test('pallet history coalesces requests and forces a fresh read after saving', async () => {
+  const { c, nodes } = app();
+  vm.runInContext(operations, c);
+  c.state.isAuthenticated = true;
+  c.state.currentUserId = 'a';
+  nodes['pallet-label-history'] = element();
+  nodes['pallet-label-history-status'] = { textContent: '' };
+  let calls = 0;
+  const resolvers = [];
+  c.callBackendApiWithBusyRetry = () => {
+    calls++;
+    return new Promise(resolve => resolvers.push(resolve));
+  };
+  const first = c.loadPalletLabelBatches();
+  assert.equal(c.loadPalletLabelBatches(), first);
+  const forced = c.loadPalletLabelBatches(true);
+  assert.equal(calls, 1);
+  resolvers.shift()({ ok: true, batches: [] });
+  await first;
+  await Promise.resolve();
+  assert.equal(calls, 2);
+  resolvers.shift()({ ok: true, batches: [{ id: 'new', start: 'P-1', count: 1, data: { name: 'Item', sku: 'S1' } }] });
+  await forced;
+  assert.match(nodes['pallet-label-history'].innerHTML, /Item/);
+});
+
+test('pallet history defers changed data while editing and preserves selected values', async () => {
+  const { c, nodes } = app();
+  vm.runInContext(operations, c);
+  c.state.isAuthenticated = true;
+  c.state.currentUserId = 'a';
+  const input = { tagName: 'INPUT' };
+  c.document.activeElement = input;
+  nodes['pallet-label-history'] = { innerHTML: '', contains: node => node === input };
+  nodes['pallet-label-history-status'] = { textContent: '' };
+  const oldBatch = { id: 'a', start: 'P-1', count: 2, data: { name: 'Old', sku: 'S1' } };
+  const newBatch = { id: 'b', start: 'P-5', count: 1, data: { name: 'New', sku: 'S2' } };
+  c.palletLabelBatches = [oldBatch];
+  c.palletLabelHistoryRendered = true;
+  nodes['pl-history-select-0'] = { value: '1' };
+  nodes['pl-history-copies-0'] = { value: '3' };
+  nodes['pl-history-add-0'] = { value: '4' };
+  c.callBackendApiWithBusyRetry = () => Promise.resolve({ ok: true, batches: [oldBatch, newBatch] });
+  await c.loadPalletLabelBatches();
+  assert.equal(c.palletLabelBatches.length, 1);
+  assert.match(nodes['pallet-label-history-status'].textContent, /selesai mengisi/);
+  c.document.activeElement = null;
+  c.applyDeferredPalletLabels();
+  assert.equal(c.palletLabelBatches.length, 2);
+  assert.match(nodes['pallet-label-history'].innerHTML, /<option value="1" selected>P-2<\/option>/);
+  assert.match(nodes['pallet-label-history'].innerHTML, /id="pl-history-copies-0"[^>]*value="3"/);
+  assert.match(nodes['pallet-label-history'].innerHTML, /id="pl-history-add-0"[^>]*value="4"/);
+  c.renderPalletLabelHistory({ a: { select: '', copies: '1', add: '1' } });
+  assert.match(nodes['pallet-label-history'].innerHTML, /value="" disabled selected>Pilih nomor/);
+});
+
+test('automatic history refresh reports errors without clearing existing controls or repeating toasts', async () => {
+  const { c, nodes } = app();
+  vm.runInContext(operations, c);
+  c.state.isAuthenticated = true;
+  c.state.currentUserId = 'a';
+  nodes['pallet-label-history'] = { innerHTML: 'existing controls' };
+  nodes['pallet-label-history-status'] = { textContent: '' };
+  let toasts = 0;
+  c.showToast = () => { toasts++; };
+  c.callBackendApiWithBusyRetry = () => Promise.reject(new Error('Koneksi terputus'));
+  await c.loadPalletLabelBatches(false, true);
+  assert.equal(nodes['pallet-label-history'].innerHTML, 'existing controls');
+  assert.match(nodes['pallet-label-history-status'].textContent, /Koneksi terputus/);
+  assert.equal(toasts, 0);
+});
+
+test('pallet history ignores a response for a previous logged-in user', async () => {
+  const { c, nodes } = app();
+  vm.runInContext(operations, c);
+  c.state.isAuthenticated = true;
+  c.state.currentUserId = 'a';
+  nodes['pallet-label-history'] = { innerHTML: '' };
+  let resolve;
+  c.callBackendApiWithBusyRetry = () => new Promise(done => { resolve = done; });
+  const request = c.loadPalletLabelBatches();
+  c.state.currentUserId = 'b';
+  resolve({ ok: true, batches: [{ id: 'a', start: 'P-1', count: 1, data: { name: 'Old', sku: 'S1' } }] });
+  await request;
+  assert.equal(nodes['pallet-label-history'].innerHTML, '');
 });
 
 test('pallet menu migration respects existing restricted access', () => {
