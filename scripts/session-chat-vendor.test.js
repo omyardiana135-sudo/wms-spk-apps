@@ -692,9 +692,6 @@ test('pallet archive retains history and reserves numbers without touching other
   assert.equal(c.executeAction_('savePalletLabelBatch', first).ok, true);
   assert.match(c.executeAction_('savePalletLabelBatch', { ...first, id: 'PLB-3' }).error, /sudah tersimpan/);
   assert.equal(c.executeAction_('archivePalletLabelBatch', { id: 'PLB-2' }, 'staff').ok, false);
-  assert.equal(c.executeAction_('archivePalletLabelBatch', { id: 'PLB-2' }, 'admin').ok, false);
-  c.backendAuthorizationComplete_ = () => true;
-  assert.equal(c.executeAction_('archivePalletLabelBatch', { id: 'PLB-2' }, 'staff').ok, false);
   assert.equal(c.executeAction_('archivePalletLabelBatch', { id: 'PLB-2' }, 'admin').ok, true);
 });
 
@@ -710,7 +707,11 @@ test('label history remains readable during an unrelated database lock but write
   const save = server.c.executeAction_('savePalletLabelBatch', {});
   assert.equal(save.ok, false);
   assert.match(save.error, /Database sedang digunakan/);
-  assert.deepEqual(server.lockWaits, [5000]);
+  const archive = server.c.executeAction_('archivePalletLabelBatch', { id: 'PLB-1' }, 'admin');
+  assert.equal(archive.ok, false);
+  assert.match(archive.error, /Database sedang digunakan/);
+  assert.equal(JSON.parse(server.rows[1][0]).archivedAt, undefined);
+  assert.deepEqual(server.lockWaits, [5000, 5000]);
   server.rows[0][0] = 'wrong-header';
   assert.match(server.c.executeAction_('getPalletLabelBatches', {}).error, /Struktur sheet/);
   server.releaseLock();

@@ -304,12 +304,10 @@ test('authenticated API protects account data and restricts pallet archive to cu
   assert.equal(users.rows[2][users.rows[0].indexOf('role')], 'STAFF_GUDANG');
   assert.match(c.apiCall('syncFullState', { suppliers: [{ name: '=1+1' }] }, staff.token).error, /rumus Spreadsheet/);
   assert.match(c.apiCall('sendTeamMessage', { message: { text: '  =1+1' } }, staff.token).error, /rumus Spreadsheet/);
-  c.backendAuthorizationComplete_ = () => false;
-  assert.equal(c.apiCall('archivePalletLabelBatch', { id: 'PLB-1' }, staff.token).ok, false);
+  assert.equal(c.apiCall('archivePalletLabelBatch', { id: 'PLB-1', role: 'SUPER_ADMIN' }, staff.token).ok, false);
+  assert.equal(c.apiCall('archivePalletLabelBatch', { id: 'PLB-1' }).authRequired, true);
   assert.equal(c.apiCall('saveUser', { user: { id: 'staff', role: 'SUPER_ADMIN' } }, staff.token).ok, false);
-  assert.equal(c.apiCall('archivePalletLabelBatch', { id: 'PLB-1' }, admin.token).ok, false);
-  c.backendAuthorizationComplete_ = () => true;
-  assert.equal(c.apiCall('archivePalletLabelBatch', { id: 'PLB-1' }, staff.token).ok, false);
+  assert.equal(JSON.parse(labels.rows[1][0]).archivedAt, undefined);
   assert.equal(c.apiCall('archivePalletLabelBatch', { id: 'PLB-1' }, admin.token).ok, true);
   assert.equal(JSON.parse(labels.rows[1][0]).archivedBy, 'admin');
   users.rows[2][users.rows[0].indexOf('accessMenuIds')] = '';

@@ -429,7 +429,6 @@ function executeAction_(action, payload, token) {
         SpreadsheetApp.flush();
         return labelBatch;
       case 'archivePalletLabelBatch':
-        if (!backendAuthorizationComplete_()) throw new Error('Arsip belum tersedia karena pemeriksaan hak akses backend belum selesai.');
         const archivedBatch = archivePalletLabelBatch_(String(payload.id || ''), actor);
         SpreadsheetApp.flush();
         return archivedBatch;
@@ -461,10 +460,6 @@ function executeAction_(action, payload, token) {
   } finally {
     if (locked) lock.releaseLock();
   }
-}
-
-function backendAuthorizationComplete_() {
-  return false;
 }
 
 function requireReturnAccess_(actor) {
