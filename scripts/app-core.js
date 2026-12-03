@@ -478,21 +478,60 @@
       );
     }
 
+    var EYE_ICON = '<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    var EYE_OFF_ICON = '<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.9 10.9 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94M9.9 4.24A9.1 9.1 0 0 1 12 5c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19M1 1l22 22"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/></svg>';
+    var userPasswordCache = null;
+
+    function setEyeButton(btn, visible) {
+      if (!btn) return;
+      btn.innerHTML = visible ? EYE_OFF_ICON : EYE_ICON;
+      btn.setAttribute('aria-label', visible ? 'Sembunyikan password' : 'Lihat password');
+      btn.setAttribute('title', visible ? 'Sembunyikan password' : 'Lihat password');
+    }
+
+    function eyeButtonHtml(onclick, extraClass) {
+      return '<button type="button" onclick="' + onclick + '" aria-label="Lihat password" title="Lihat password" class="' + (extraClass || '') + ' p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer inline-flex items-center">' + EYE_ICON + '</button>';
+    }
+
     function togglePwdVis(inputId, btn) {
       var el = $(inputId);
       if (!el) return;
       var show = el.type === 'password';
       el.type = show ? 'text' : 'password';
-      if (btn) btn.textContent = show ? 'Sembunyi' : 'Lihat';
+      setEyeButton(btn, show);
     }
 
-    function toggleTablePwd(spanId, btn, rawPwd) {
+    function loadUserPasswords() {
+      if (!isGasEnv()) {
+        var local = {};
+        state.users.forEach(function(user) { local[user.id] = user.password; });
+        return Promise.resolve(local);
+      }
+      if (userPasswordCache) return Promise.resolve(userPasswordCache);
+      return callBackendApi('getUserPasswords', {}).then(function(result) {
+        if (!result || !result.ok || !result.passwords) throw new Error(result && result.error || 'Password akun tidak dapat dimuat.');
+        userPasswordCache = result.passwords;
+        return userPasswordCache;
+      });
+    }
+
+    function toggleUserPwd(spanId, userId, btn) {
       var el = $(spanId);
-      if (!el) return;
-      var hidden = el.getAttribute('data-masked') !== '0';
-      el.textContent = hidden ? rawPwd : '********';
-      el.setAttribute('data-masked', hidden ? '0' : '1');
-      if (btn) btn.textContent = hidden ? 'Sembunyi' : 'Lihat';
+      if (!el || !isSA()) return;
+      if (el.getAttribute('data-masked') === '0') {
+        el.textContent = '********';
+        el.setAttribute('data-masked', '1');
+        setEyeButton(btn, false);
+        return;
+      }
+      loadUserPasswords().then(function(map) {
+        var pwd = map[userId];
+        el.textContent = pwd === undefined || pwd === null || pwd === '' ? '(kosong)' : String(pwd);
+        el.setAttribute('data-masked', '0');
+        setEyeButton(btn, true);
+      }).catch(function(error) {
+        showToast('Gagal', error && error.message ? error.message : 'Password tidak dapat dimuat.', 'error');
+      });
     }
 
     function persistSessionLock() {
@@ -1446,9 +1485,13 @@
           return Promise.resolve();
         }
         var loginButton = e.target.querySelector('button[type="submit"]');
-        if (loginButton) loginButton.disabled = true;
-        err.textContent = 'Memeriksa akun...';
-        err.classList.remove('hidden');
+        var loginLabel = loginButton ? loginButton.textContent : '';
+        if (loginButton) {
+          loginButton.disabled = true;
+          loginButton.setAttribute('aria-busy', 'true');
+          loginButton.innerHTML = '<span class="return-save-spinner" aria-hidden="true"></span>Memeriksa akun...';
+        }
+        err.classList.add('hidden');
         return callBackendApi('login', { identifier: idn, password: pwd }).then(function(result) {
           if (!result || !result.ok || !result.token || !result.user) throw new Error(result && result.error || 'Login gagal.');
           if ($('login-username').value.trim().toLowerCase() !== idn || $('login-password').value !== pwd) {
@@ -1476,7 +1519,13 @@
         }).catch(function(error) {
           err.textContent = error.message || 'Login gagal.';
           err.classList.remove('hidden');
-        }).finally(function() { if (loginButton) loginButton.disabled = false; });
+        }).finally(function() {
+          if (loginButton) {
+            loginButton.disabled = false;
+            loginButton.removeAttribute('aria-busy');
+            loginButton.textContent = loginLabel.trim();
+          }
+        });
       }
       function findUser() {
         return state.users.find(function(x) {

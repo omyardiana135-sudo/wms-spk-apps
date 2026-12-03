@@ -451,7 +451,7 @@
           '<form onsubmit="saveVendorEvaluation(event)" class="space-y-4">' +
             et('div', 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3',
                 et('div', '', '<label class="mb-1 block font-semibold">Vendor dari Master Data' + C_TAG + 'label><select id="ve-supplier" required class="w-full rounded-xl border bg-white px-3 py-2"><option value="">Pilih vendor terdaftar' + C_TAG + 'option>' + suppliers + C_TAG + 'select>' + (state.suppliers.some(function(item) { return !item.archivedAt; }) ? '' : '<small class="mt-1 block text-amber-700">Tambahkan atau pulihkan vendor melalui Master Data &gt; Master Vendor.</small>')) +
-              et('div', '', '<label class="mb-1 block font-semibold">Kategori' + C_TAG + 'label><select id="ve-category" required onchange="updateVendorEvaluationCategory()" class="w-full rounded-xl border bg-white px-3 py-2"><option value="BARANG">Barang' + C_TAG + 'option><option value="JASA">Jasa' + C_TAG + 'option>' + C_TAG + 'select>') +
+              et('div', '', '<label class="mb-1 block font-semibold">Kategori' + C_TAG + 'label><input id="ve-category" value="BARANG" readonly class="w-full rounded-xl border bg-slate-100 px-3 py-2 font-semibold" />') +
               et('div', '', '<label class="mb-1 block font-semibold">Jenis barang/jasa' + C_TAG + 'label><input id="ve-type" list="ve-type-options" value="Bahan baku" required class="w-full rounded-xl border px-3 py-2" /><datalist id="ve-type-options"><option value="Bahan baku"></option><option value="Bahan kemasan"></option><option value="Barang lainnya"></option><option value="Jasa transportasi"></option><option value="Jasa lainnya"></option></datalist>') +
               et('div', '', '<label class="mb-1 block font-semibold">Tanggal evaluasi' + C_TAG + 'label><input id="ve-date" type="date" value="' + todayIso() + '" required class="w-full rounded-xl border px-3 py-2" />') +
               et('div', '', '<label class="mb-1 block font-semibold">Dibuat oleh' + C_TAG + 'label><input id="ve-evaluator" value="' + esc(user.name) + '" required class="w-full rounded-xl border px-3 py-2" />') +
@@ -1178,18 +1178,28 @@
         return i.bucket === 'AVAILABLE' && Number(i.qtyPcs) > 0 &&
           (!state.doRackFilterCode || i.rackCode === state.doRackFilterCode);
       }).sort(function(a, b) { return new Date(a.expiryDate) - new Date(b.expiryDate); });
-      box.innerHTML = doDraftItems.map(function(line, idx) {
-        var opts = '<option value="" disabled' + (!line.inventoryId ? ' selected' : '') + '>-- Pilih SKU / Batch --' + C_TAG + 'option>' +
-          avail.map(function(i) {
-            return '<option value="' + i.id + '"' + (line.inventoryId === i.id ? ' selected' : '') + '>' + esc(i.sku + ' | ' + i.name + ' | Rak: ' + i.rackCode + ' | Saldo: ' + i.qtyPcs + ' ' + i.uom + ' | Exp: ' + i.expiryDate) + C_TAG + 'option>';
-          }).join('');
+      var skus = [];
+      avail.forEach(function(i) { if (!skus.some(function(s) { return s.sku === i.sku; })) skus.push({ sku: i.sku, name: i.name }); });
+      var head = et('div', 'hidden md:grid grid-cols-12 gap-2 px-2.5 text-[10px] font-bold text-slate-500 uppercase',
+        et('div', 'col-span-3', 'Nama SKU') + et('div', 'col-span-3', 'Kode Rak (FEFO)') + et('div', 'col-span-2', 'EXP') +
+        et('div', 'col-span-1', 'Sisa Stok') + et('div', 'col-span-2', 'Qty') + et('div', 'col-span-1', ''));
+      box.innerHTML = head + doDraftItems.map(function(line, idx) {
+        var inv = avail.find(function(i) { return i.id === line.inventoryId; });
+        var skuOpts = '<option value="" disabled' + (!line.sku ? ' selected' : '') + '>-- Cari nama SKU --' + C_TAG + 'option>' +
+          skus.map(function(s) { return '<option value="' + esc(s.sku) + '"' + (line.sku === s.sku ? ' selected' : '') + '>' + esc(s.name + ' (' + s.sku + ')') + C_TAG + 'option>'; }).join('');
+        var rackOpts = avail.filter(function(i) { return i.sku === line.sku; }).map(function(i) {
+          return '<option value="' + i.id + '"' + (line.inventoryId === i.id ? ' selected' : '') + '>' + esc(i.rackCode + ' | Batch ' + (i.batchNo || '-')) + C_TAG + 'option>';
+        }).join('') || '<option value="" disabled selected>-- Pilih SKU dulu --' + C_TAG + 'option>';
         var rmBtn = doDraftItems.length > 1
           ? '<button type="button" onclick="removeDoDraftLine(' + idx + ')" class="px-2.5 py-2 rounded-xl bg-rose-50 text-rose-600 font-bold cursor-pointer">Hapus' + C_TAG + 'button>'
           : '';
         return et('div', 'grid grid-cols-12 gap-2 items-center bg-slate-50 p-2.5 rounded-xl border',
-          et('div', 'col-span-8', '<select required data-placeholder="Cari dan pilih SKU / batch..." onchange="updateDoDraftLine(' + idx + ',\'inventoryId\',this.value)" class="w-full px-2.5 py-2 rounded-xl border bg-white font-mono-code text-[11px]">' + opts + C_TAG + 'select>') +
-          et('div', 'col-span-3', '<input type="number" min="1" value="' + line.qty + '" oninput="updateDoDraftLine(' + idx + ',\'qty\',Number(this.value))" placeholder="Qty" required class="w-full px-2.5 py-2 rounded-xl border bg-white font-mono-code font-bold text-center" />') +
-          et('div', 'col-span-1 text-right', rmBtn)
+          et('div', 'col-span-12 md:col-span-3', '<select required data-placeholder="Cari nama SKU..." onchange="updateDoDraftLine(' + idx + ',\'sku\',this.value)" class="w-full px-2.5 py-2 rounded-xl border bg-white text-[11px]">' + skuOpts + C_TAG + 'select>') +
+          et('div', 'col-span-12 md:col-span-3', '<select required onchange="updateDoDraftLine(' + idx + ',\'inventoryId\',this.value)" class="w-full px-2.5 py-2 rounded-xl border bg-white font-mono-code text-[11px]">' + rackOpts + C_TAG + 'select>') +
+          et('div', 'col-span-6 md:col-span-2 font-mono-code text-[11px]', inv ? esc(inv.expiryDate) : '-') +
+          et('div', 'col-span-6 md:col-span-1 font-mono-code text-[11px] font-bold', inv ? esc(inv.qtyPcs + ' ' + inv.uom) : '-') +
+          et('div', 'col-span-9 md:col-span-2', '<input type="number" min="1" value="' + line.qty + '" oninput="updateDoDraftLine(' + idx + ',\'qty\',Number(this.value))" placeholder="Qty" required class="w-full px-2.5 py-2 rounded-xl border bg-white font-mono-code font-bold text-center" />') +
+          et('div', 'col-span-3 md:col-span-1 text-right', rmBtn)
         );
       }).join('');
     }
@@ -1204,7 +1214,18 @@
       renderDoDraftLines();
     }
 
-    function updateDoDraftLine(idx, key, val) { if (doDraftItems[idx]) doDraftItems[idx][key] = val; }
+    function updateDoDraftLine(idx, key, val) {
+      var line = doDraftItems[idx];
+      if (!line) return;
+      line[key] = val;
+      if (key === 'sku') {
+        var oldest = state.inventory.filter(function(i) {
+          return i.sku === val && i.bucket === 'AVAILABLE' && Number(i.qtyPcs) > 0 && (!state.doRackFilterCode || i.rackCode === state.doRackFilterCode);
+        }).sort(function(a, b) { return new Date(a.expiryDate) - new Date(b.expiryDate); })[0];
+        line.inventoryId = oldest ? oldest.id : '';
+      }
+      if (key === 'sku' || key === 'inventoryId') renderDoDraftLines();
+    }
     function removeDoDraftLine(idx) { if (doDraftItems.length > 1) { doDraftItems.splice(idx, 1); renderDoDraftLines(); } }
 
     function saveDo(e) {
@@ -3448,6 +3469,7 @@
 
     /* MOD-10: AKUN, BUKU PANDUAN FLOWCHART & USER */
     function renderAccount(c) {
+      userPasswordCache = null;
       var u = getUser();
       var uq = (state.userSearch || '').toLowerCase();
       var filteredUsers = state.users.filter(function(x) { return !uq || (x.name + ' ' + x.username + ' ' + x.role + ' ' + x.empCode).toLowerCase().indexOf(uq) !== -1; });
@@ -3468,7 +3490,9 @@
       }).join('');
 
       var userRows = pgUsers.items.map(function(x, idx) {
-        var pwdCell = et('td', 'py-2 font-mono-code text-slate-400', '********');
+        var pwdCell = isSA()
+          ? et('td', 'py-2 font-mono-code', '<span id="upwd-' + esc(x.id) + '" data-masked="1" class="align-middle">********' + C_TAG + 'span>' + eyeButtonHtml('toggleUserPwd(\'upwd-' + esc(x.id) + '\',\'' + esc(x.id) + '\',this)', 'ml-1.5 align-middle'))
+          : et('td', 'py-2 font-mono-code text-slate-400', '********');
         var btns = isSA()
           ? et('td', 'py-2 text-right space-x-1', '<button onclick="openUserModal(\'' + x.id + '\')" class="px-2 py-1 rounded bg-slate-100 cursor-pointer">Edit' + C_TAG + 'button>' + (x.id !== 'USR-SA-00' ? '<button onclick="delUser(\'' + x.id + '\')" class="px-2 py-1 rounded bg-rose-50 text-rose-600 cursor-pointer">Hapus' + C_TAG + 'button>' : ''))
           : '';
@@ -3490,8 +3514,8 @@
             '<button type="submit" class="w-full py-2.5 rounded-xl bg-slate-900 text-white font-semibold cursor-pointer">Simpan Profil' + C_TAG + 'button>' +
           C_TAG + 'form>' +
           '<form onsubmit="chgPwd(event)" class="space-y-2.5 pt-2 border-t">' +
-            '<input id="pw1" type="password" minlength="4" required autocomplete="new-password" placeholder="Password baru..." class="w-full px-3 py-2 rounded-xl border font-mono-code" />' +
-            '<input id="pw2" type="password" minlength="4" required autocomplete="new-password" placeholder="Konfirmasi password baru..." class="w-full px-3 py-2 rounded-xl border font-mono-code" />' +
+            '<div class="relative flex items-center"><input id="pw1" type="password" minlength="4" required autocomplete="new-password" placeholder="Password baru..." class="w-full pl-3 pr-10 py-2 rounded-xl border font-mono-code" />' + eyeButtonHtml('togglePwdVis(\'pw1\',this)', 'absolute right-1.5') + '</div>' +
+            '<div class="relative flex items-center"><input id="pw2" type="password" minlength="4" required autocomplete="new-password" placeholder="Konfirmasi password baru..." class="w-full pl-3 pr-10 py-2 rounded-xl border font-mono-code" />' + eyeButtonHtml('togglePwdVis(\'pw2\',this)', 'absolute right-1.5') + '</div>' +
             '<button type="submit" class="w-full py-2.5 rounded-xl bg-blue-700 text-white font-semibold cursor-pointer">Simpan Password Baru' + C_TAG + 'button>' +
           C_TAG + 'form>'
         ) +
@@ -3613,7 +3637,7 @@
         et('div', '', '<label class="font-semibold">ID Karyawan' + C_TAG + 'label><input id="um-c" value="' + esc(u.empCode) + '" required class="w-full px-3 py-2 rounded-xl border font-mono-code" />') +
         et('div', '', '<label class="font-semibold">Nama' + C_TAG + 'label><input id="um-n" value="' + esc(u.name) + '" required class="w-full px-3 py-2 rounded-xl border" />') +
         et('div', '', '<label class="font-semibold">Username' + C_TAG + 'label><input id="um-u" value="' + esc(u.username) + '" required class="w-full px-3 py-2 rounded-xl border font-mono-code" />') +
-        et('div', '', '<label class="font-semibold">Password' + C_TAG + 'label><input id="um-p" type="password" ' + (id && isGasEnv() ? 'placeholder="Kosongkan jika tidak diubah"' : 'value="' + esc(u.password) + '" required') + ' class="w-full px-3 py-2 rounded-xl border font-mono-code" />') +
+        et('div', '', '<label class="font-semibold">Password' + C_TAG + 'label><div class="relative flex items-center"><input id="um-p" type="password" ' + (id && isGasEnv() ? 'placeholder="Kosongkan jika tidak diubah"' : 'value="' + esc(u.password) + '" required') + ' class="w-full pl-3 pr-10 py-2 rounded-xl border font-mono-code" />' + eyeButtonHtml('togglePwdVis(\'um-p\',this)', 'absolute right-1.5') + '</div>') +
         et('div', 'col-span-2', '<label class="font-semibold">Email Terdaftar' + C_TAG + 'label><input id="um-email" type="email" value="' + esc(u.email || '') + '" placeholder="nama@perusahaan.com" class="w-full px-3 py-2 rounded-xl border mt-1" />') +
         et('div', '', '<label class="font-semibold">Role' + C_TAG + 'label><select id="um-r" onchange="applyDefaultRoleAccess(this.value)" class="w-full px-3 py-2 rounded-xl border font-mono-code">' + roles.map(function(r) { return '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + r + C_TAG + 'option>'; }).join('') + C_TAG + 'select>') +
         et('div', '', '<label class="font-semibold">Gudang' + C_TAG + 'label><select id="um-w" class="w-full px-3 py-2 rounded-xl border">' + whOpts(u.assignedWarehouse, 'WH-ALL') + C_TAG + 'select>') +
@@ -3858,6 +3882,15 @@
       switchMenu('master-db');
     }
 
+    var masterTabSearch = {};
+    function masterTabQuery(tab) { return String(masterTabSearch[tab] || '').toLowerCase(); }
+    function masterTabMatches(query, values) {
+      return !query || values.map(function(value) { return value === null || value === undefined ? '' : value; }).join(' ').toLowerCase().indexOf(query) !== -1;
+    }
+    function masterTabSearchInput(tab, pageKey, placeholder) {
+      return '<input value="' + esc(masterTabSearch[tab] || '') + '" oninput="masterTabSearch[\'' + tab + '\']=this.value;pageMap.' + pageKey + '=1;renderActiveModule();" placeholder="' + placeholder + '" class="px-3 py-2 rounded-xl border w-56" />';
+    }
+
     function renderMasterArchive() {
       var archived = [];
       MASTER_ARCHIVE_ENTITIES.forEach(function(entity) {
@@ -3865,11 +3898,18 @@
           archived.push({ entity: entity, item: item });
         });
       });
+      var archiveQuery = masterTabQuery('archive');
+      var searchBox = masterTabSearchInput('archive', 'masterArchive', 'Cari jenis / nama data arsip...');
       if (!archived.length) {
         return '<div class="rounded-xl border bg-white p-8 text-center text-slate-500">Belum ada data Master yang diarsipkan.</div>';
       }
-      return '<div class="overflow-x-auto rounded-xl border bg-white"><table class="w-full text-left"><thead><tr class="border-b bg-slate-50 text-[11px] text-slate-500"><th>Jenis Data</th><th>Data</th><th>Waktu Arsip</th><th>Diarsipkan Oleh</th><th class="text-right">Aksi</th></tr></thead><tbody class="divide-y">' +
-        archived.map(function(entry) {
+      var visibleArchive = archived.filter(function(entry) {
+        return masterTabMatches(archiveQuery, [entry.entity.label, entry.entity.name(entry.item), entry.item.archivedBy]);
+      });
+      var pgArchive = paginateList(visibleArchive, 'masterArchive');
+      return et('div', 'space-y-3 text-xs', searchBox +
+        '<div class="overflow-x-auto rounded-xl border bg-white"><table class="w-full text-left"><thead><tr class="border-b bg-slate-50 text-[11px] text-slate-500"><th>Jenis Data</th><th>Data</th><th>Waktu Arsip</th><th>Diarsipkan Oleh</th><th class="text-right">Aksi</th></tr></thead><tbody class="divide-y">' +
+        (pgArchive.items.length ? pgArchive.items.map(function(entry) {
           return '<tr>' +
             et('td', 'py-2 font-semibold', esc(entry.entity.label)) +
             et('td', 'py-2', esc(entry.entity.name(entry.item))) +
@@ -3877,7 +3917,8 @@
             et('td', 'py-2', esc(entry.item.archivedBy || '-')) +
             et('td', 'py-2 text-right', '<button onclick="restoreMasterRecord(\'' + entry.entity.type + '\',\'' + esc(entry.item[entry.entity.identity]) + '\')" class="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 font-semibold cursor-pointer">Pulihkan</button>') +
             '</tr>';
-        }).join('') + '</tbody></table></div>';
+        }).join('') : '<tr><td colspan="5" class="py-8 text-center text-slate-400">Data arsip tidak ditemukan.</td></tr>') +
+        '</tbody></table></div>' + renderCompactPagination('masterArchive', pgArchive));
     }
 
     function exportAllMasterData() {
@@ -3993,7 +4034,7 @@
                 et('td', 'py-2', esc(whName(r.warehouseCategoryId))) +
                 et('td', 'py-2 font-mono-code', r.maxVolM3 + ' m3') +
                 et('td', 'py-2 font-mono-code', r.maxPallets + ' Pallet') +
-                et('td', 'py-2 text-right space-x-1', '<button onclick="openMasterRackModal(\'' + esc(r.code) + '\')" class="px-2.5 py-1 rounded bg-slate-100 cursor-pointer">Edit' + C_TAG + 'button><button onclick="archiveMasterRecord(\'racks\',\'' + esc(r.code) + '\')" class="px-2.5 py-1 rounded bg-amber-50 text-amber-700 cursor-pointer">Arsip' + C_TAG + 'button>') +
+                et('td', 'py-2 text-right space-x-1', '<button onclick="openMasterRackModal(\'' + esc(r.code) + '\')" class="px-2.5 py-1 rounded bg-slate-100 cursor-pointer">Edit' + C_TAG + 'button>' + (isSA() ? '<button onclick="delRack(\'' + esc(r.code) + '\')" class="px-2.5 py-1 rounded bg-rose-50 text-rose-700 cursor-pointer">Hapus' + C_TAG + 'button>' : '')) +
                 C_TAG + 'tr>';
             }).join('');
         body = et('div', 'bg-white rounded-2xl border p-5 space-y-4 text-xs',
@@ -4008,10 +4049,12 @@
           renderCompactPagination('masterRacks', pgRacks)
         );
       } else if (tab === 'warehouses') {
-        var activeWarehouses = filterActiveRows('warehouses', state.warehouseCategories);
-        var whRows = activeWarehouses.length === 0
+        var whq = masterTabQuery('warehouses');
+        var activeWarehouses = filterActiveRows('warehouses', state.warehouseCategories).filter(function(w) { return masterTabMatches(whq, [w.code, w.name, w.temperature]); });
+        var pgWh = paginateList(activeWarehouses, 'masterWarehouses');
+        var whRows = pgWh.items.length === 0
           ? '<tr><td colspan="6" class="py-8 text-center text-slate-400">Belum ada kategori gudang.' + C_TAG + 'td>' + C_TAG + 'tr>'
-          : activeWarehouses.map(function(w) {
+          : pgWh.items.map(function(w) {
               return '<tr>' +
                 et('td', 'py-2 font-mono-code font-bold text-blue-800', esc(w.code)) +
                 et('td', 'py-2 font-semibold', esc(w.name)) +
@@ -4022,17 +4065,20 @@
                 C_TAG + 'tr>';
             }).join('');
         body = et('div', 'bg-white rounded-2xl border p-5 space-y-4 text-xs',
-          et('div', 'flex justify-between items-center',
-            et('h3', 'text-sm font-bold', 'Master Gudang Penyimpanan') +
+          et('div', 'flex flex-wrap justify-between items-center gap-2',
+            et('div', 'flex flex-wrap items-center gap-2', et('h3', 'text-sm font-bold', 'Master Gudang Penyimpanan') + masterTabSearchInput('warehouses', 'masterWarehouses', 'Cari kode / nama / suhu gudang...')) +
             '<button onclick="openMasterWhEditModal()" class="px-4 py-2 rounded-xl bg-blue-700 text-white font-semibold cursor-pointer">+ Tambah Gudang' + C_TAG + 'button>'
           ) +
-          '<table class="w-full text-left"><thead><tr class="border-b font-mono-code text-[11px] text-slate-500"><th>Kode' + C_TAG + 'th><th>Nama Gudang' + C_TAG + 'th><th>Suhu / Lingkungan' + C_TAG + 'th><th>Kapasitas</th><th>Beban Maks / Pallet</th><th class="text-right">Aksi' + C_TAG + 'th>' + C_TAG + 'tr>' + C_TAG + 'thead><tbody class="divide-y">' + whRows + C_TAG + 'tbody>' + C_TAG + 'table>'
+          '<table class="w-full text-left"><thead><tr class="border-b font-mono-code text-[11px] text-slate-500"><th>Kode' + C_TAG + 'th><th>Nama Gudang' + C_TAG + 'th><th>Suhu / Lingkungan' + C_TAG + 'th><th>Kapasitas</th><th>Beban Maks / Pallet</th><th class="text-right">Aksi' + C_TAG + 'th>' + C_TAG + 'tr>' + C_TAG + 'thead><tbody class="divide-y">' + whRows + C_TAG + 'tbody>' + C_TAG + 'table>' +
+          renderCompactPagination('masterWarehouses', pgWh)
         );
       } else if (tab === 'employees') {
-        var activeEmployees = filterActiveRows('employees', state.employees);
-        var empRows = activeEmployees.length === 0
+        var eq = masterTabQuery('employees');
+        var activeEmployees = filterActiveRows('employees', state.employees).filter(function(e) { return masterTabMatches(eq, [e.empCode, e.name, empCatName(e.categoryId), e.position, whName(e.warehouseCategoryId)]); });
+        var pgEmpMaster = paginateList(activeEmployees, 'masterEmployees');
+        var empRows = pgEmpMaster.items.length === 0
           ? '<tr><td colspan="6" class="py-8 text-center text-slate-400">Belum ada karyawan terdaftar.' + C_TAG + 'td>' + C_TAG + 'tr>'
-          : activeEmployees.map(function(e) {
+          : pgEmpMaster.items.map(function(e) {
               return '<tr>' +
                 et('td', 'py-2 font-mono-code font-bold text-blue-800', esc(e.empCode)) +
                 et('td', 'py-2 font-semibold', esc(e.name)) +
@@ -4043,17 +4089,20 @@
                 C_TAG + 'tr>';
             }).join('');
         body = et('div', 'bg-white rounded-2xl border p-5 space-y-4 text-xs',
-          et('div', 'flex justify-between items-center',
-            et('h3', 'text-sm font-bold', 'Master Karyawan Operasional') +
+          et('div', 'flex flex-wrap justify-between items-center gap-2',
+            et('div', 'flex flex-wrap items-center gap-2', et('h3', 'text-sm font-bold', 'Master Karyawan Operasional') + masterTabSearchInput('employees', 'masterEmployees', 'Cari NIK / nama / jabatan karyawan...')) +
             '<button onclick="openEmpModal()" class="px-4 py-2 rounded-xl bg-blue-700 text-white font-semibold cursor-pointer">+ Tambah Karyawan' + C_TAG + 'button>'
           ) +
-          '<table class="w-full text-left"><thead><tr class="border-b font-mono-code text-[11px] text-slate-500"><th>NIK' + C_TAG + 'th><th>Nama Lengkap' + C_TAG + 'th><th>Kategori' + C_TAG + 'th><th>Jabatan' + C_TAG + 'th><th>Gudang' + C_TAG + 'th><th class="text-right">Aksi' + C_TAG + 'th>' + C_TAG + 'tr>' + C_TAG + 'thead><tbody class="divide-y">' + empRows + C_TAG + 'tbody>' + C_TAG + 'table>'
+          '<table class="w-full text-left"><thead><tr class="border-b font-mono-code text-[11px] text-slate-500"><th>NIK' + C_TAG + 'th><th>Nama Lengkap' + C_TAG + 'th><th>Kategori' + C_TAG + 'th><th>Jabatan' + C_TAG + 'th><th>Gudang' + C_TAG + 'th><th class="text-right">Aksi' + C_TAG + 'th>' + C_TAG + 'tr>' + C_TAG + 'thead><tbody class="divide-y">' + empRows + C_TAG + 'tbody>' + C_TAG + 'table>' +
+          renderCompactPagination('masterEmployees', pgEmpMaster)
         );
       } else if (tab === 'recipients') {
-        var activeRecipients = filterActiveRows('recipients', state.recipientCompanies);
-        var recRows = activeRecipients.length === 0
+        var rcq = masterTabQuery('recipients');
+        var activeRecipients = filterActiveRows('recipients', state.recipientCompanies).filter(function(p) { return masterTabMatches(rcq, [p.code, p.name, p.address, p.city, p.picName]); });
+        var pgRec = paginateList(activeRecipients, 'masterRecipients');
+        var recRows = pgRec.items.length === 0
           ? '<tr><td colspan="4" class="py-8 text-center text-slate-400">Belum ada PT Tujuan terdaftar.' + C_TAG + 'td>' + C_TAG + 'tr>'
-          : activeRecipients.map(function(p) {
+          : pgRec.items.map(function(p) {
               return '<tr>' +
                 et('td', 'py-2 font-mono-code font-bold text-blue-800', esc(p.code)) +
                 et('td', 'py-2 font-semibold', esc(p.name)) +
@@ -4062,17 +4111,20 @@
                 C_TAG + 'tr>';
             }).join('');
         body = et('div', 'bg-white rounded-2xl border p-5 space-y-4 text-xs',
-          et('div', 'flex justify-between items-center',
-            et('h3', 'text-sm font-bold', 'Master PT Tujuan Pengiriman') +
+          et('div', 'flex flex-wrap justify-between items-center gap-2',
+            et('div', 'flex flex-wrap items-center gap-2', et('h3', 'text-sm font-bold', 'Master PT Tujuan Pengiriman') + masterTabSearchInput('recipients', 'masterRecipients', 'Cari kode / nama / alamat PT...')) +
             '<button onclick="openMasterRecEditModal()" class="px-4 py-2 rounded-xl bg-blue-700 text-white font-semibold cursor-pointer">+ Tambah PT Tujuan' + C_TAG + 'button>'
           ) +
-          '<table class="w-full text-left"><thead><tr class="border-b font-mono-code text-[11px] text-slate-500"><th>Kode PT' + C_TAG + 'th><th>Nama PT Tujuan' + C_TAG + 'th><th>Alamat' + C_TAG + 'th><th class="text-right">Aksi' + C_TAG + 'th>' + C_TAG + 'tr>' + C_TAG + 'thead><tbody class="divide-y">' + recRows + C_TAG + 'tbody>' + C_TAG + 'table>'
+          '<table class="w-full text-left"><thead><tr class="border-b font-mono-code text-[11px] text-slate-500"><th>Kode PT' + C_TAG + 'th><th>Nama PT Tujuan' + C_TAG + 'th><th>Alamat' + C_TAG + 'th><th class="text-right">Aksi' + C_TAG + 'th>' + C_TAG + 'tr>' + C_TAG + 'thead><tbody class="divide-y">' + recRows + C_TAG + 'tbody>' + C_TAG + 'table>' +
+          renderCompactPagination('masterRecipients', pgRec)
         );
       } else {
-        var activeSuppliers = filterActiveRows('suppliers', state.suppliers);
-        var supRows = activeSuppliers.length === 0
+        var spq = masterTabQuery('suppliers');
+        var activeSuppliers = filterActiveRows('suppliers', state.suppliers).filter(function(s) { return masterTabMatches(spq, [s.code, s.name, s.category, s.address, s.city, s.picName]); });
+        var pgSup = paginateList(activeSuppliers, 'masterSuppliers');
+        var supRows = pgSup.items.length === 0
           ? '<tr><td colspan="5" class="py-8 text-center text-slate-400">Belum ada Supplier terdaftar.' + C_TAG + 'td>' + C_TAG + 'tr>'
-          : activeSuppliers.map(function(s) {
+          : pgSup.items.map(function(s) {
               return '<tr>' +
                 et('td', 'py-2 font-mono-code font-bold text-blue-800', esc(s.code)) +
                 et('td', 'py-2 font-semibold', esc(s.name)) +
@@ -4082,14 +4134,15 @@
                 C_TAG + 'tr>';
             }).join('');
         body = et('div', 'bg-white rounded-2xl border p-5 space-y-4 text-xs',
-          et('div', 'flex justify-between items-center',
-            et('h3', 'text-sm font-bold', 'Database Master Vendor / Supplier') +
+          et('div', 'flex flex-wrap justify-between items-center gap-2',
+            et('div', 'flex flex-wrap items-center gap-2', et('h3', 'text-sm font-bold', 'Database Master Vendor / Supplier') + masterTabSearchInput('suppliers', 'masterSuppliers', 'Cari kode / nama / kategori vendor...')) +
             et('div', 'flex flex-wrap gap-2',
               '<button onclick="exportExcel(state.suppliers.filter(function(s){return !s.archivedAt;}),\'MasterVendor\',\'Master_Vendor_\'+todayIso()+\'.xlsx\')" class="px-3 py-2 rounded-xl bg-emerald-600 text-white font-semibold cursor-pointer">Export Excel' + C_TAG + 'button>' +
               '<button onclick="openSupplierModal()" class="px-4 py-2 rounded-xl bg-blue-700 text-white font-semibold cursor-pointer">+ Tambah Vendor' + C_TAG + 'button>'
             )
           ) +
-          '<table class="w-full text-left"><thead><tr class="border-b font-mono-code text-[11px] text-slate-500"><th>Kode Vendor</th><th>Nama Vendor</th><th>Kategori Pasokan</th><th>Alamat</th><th class="text-right">Aksi</th>' + C_TAG + 'tr>' + C_TAG + 'thead><tbody class="divide-y">' + supRows + C_TAG + 'tbody>' + C_TAG + 'table>'
+          '<table class="w-full text-left"><thead><tr class="border-b font-mono-code text-[11px] text-slate-500"><th>Kode Vendor</th><th>Nama Vendor</th><th>Kategori Pasokan</th><th>Alamat</th>          <th class="text-right">Aksi</th>' + C_TAG + 'tr>' + C_TAG + 'thead><tbody class="divide-y">' + supRows + C_TAG + 'tbody>' + C_TAG + 'table>' +
+                    renderCompactPagination('masterSuppliers', pgSup)
         );
       }
 
@@ -4145,8 +4198,10 @@
       e.preventDefault();
       var nc = $('mr-c').value.trim().toUpperCase();
       var d = { code: nc, zone: $('mr-z').value.trim().toUpperCase(), warehouseCategoryId: $('mr-wh').value === 'ALL' ? 'WH-ALL' : $('mr-wh').value, aisle: 'A01', rack: 'R01', level: 'L01', bin: 'B01', maxVolM3: Number($('mr-v').value) || 4.5, maxPallets: Number($('mr-p').value) || 2 };
+      var duplicateRack = state.racks.some(function(x) { return x.code !== oldCode && String(x.code).trim().toUpperCase() === nc; });
+      if (duplicateRack) { showToast('Duplikat', 'Kode rak sudah ada.', 'error'); return; }
       if (oldCode) { var i = state.racks.findIndex(function(x) { return x.code === oldCode; }); if (i !== -1) state.racks[i] = Object.assign({}, state.racks[i], d); }
-      else { if (state.racks.some(function(x) { return x.code === nc; })) { showToast('Duplikat', 'Kode rak sudah ada.', 'error'); return; } state.racks.push(d); }
+      else state.racks.push(d);
       closeCrudModal();
       saveState(false, true);
       renderActiveModule();

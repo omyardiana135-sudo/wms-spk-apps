@@ -23,7 +23,7 @@ function frontend() {
   context.showToast = function() {};
   context.saveState = function() { return true; };
   context.isGasEnv = function() { return false; };
-  const button = { disabled: false };
+  const button = { disabled: false, textContent: 'Masuk', setAttribute() {}, removeAttribute() {} };
   const event = { preventDefault() {}, target: { querySelector() { return button; } } };
   return { context, nodes, event, button };
 }

@@ -2392,8 +2392,8 @@
           '<button type="button" onclick="reprintPalletLabelBatch(' + index + ')" class="rounded-lg bg-blue-700 text-white px-3 py-2 cursor-pointer">Cetak Ulang</button>' +
           (batch.archivedAt ? '' :
           '<label>Jumlah pallet baru<input id="pl-history-add-' + index + '" type="number" min="1" max="200" value="' + esc(saved ? saved.add : '1') + '" class="block border rounded-lg p-2 w-24" /></label>' +
-          '<button type="button" onclick="extendPalletLabelBatch(' + index + ')" class="rounded-lg border px-3 py-2 cursor-pointer">Tambah &amp; Cetak</button>' +
-          (isSA() ? '<button type="button" onclick="archivePalletLabelBatch(' + index + ')" class="rounded-lg border border-rose-300 text-rose-700 px-3 py-2 cursor-pointer">Arsipkan</button>' : '')) +
+          '<button type="button" onclick="extendPalletLabelBatch(' + index + ')" class="rounded-lg border px-3 py-2 cursor-pointer">Tambah &amp; Cetak</button>') +
+          (isSA() ? '<button type="button" onclick="deletePalletLabelBatch(' + index + ')" class="rounded-lg border border-rose-300 text-rose-700 px-3 py-2 cursor-pointer">Hapus</button>' : '') +
           '</div></div>';
       }).join('') || '<p class="text-slate-500">Belum ada label tersimpan.</p>';
     }
@@ -2470,17 +2470,17 @@
       printSavedPalletLabels(batch.data, pages);
     }
 
-    function archivePalletLabelBatch(index) {
+    function deletePalletLabelBatch(index) {
       var batch = palletLabelBatches[index];
-      if (!batch || batch.archivedAt || !isSA()) return;
-      if (!confirm('Arsipkan kelompok label ' + batch.start + ' (' + batch.data.sku + ')? Riwayat dan nomor tetap tersimpan; stok tidak berubah.')) return;
-      return callBackendApiWithBusyRetry('archivePalletLabelBatch', { id: batch.id }, 5, null, 'Sesi telah berakhir.')
+      if (!batch || !isSA()) return;
+      if (!confirm('Hapus riwayat label ' + batch.start + ' (' + batch.data.sku + ') secara permanen? Stok sistem tidak berubah.')) return;
+      return callBackendApiWithBusyRetry('deletePalletLabelBatch', { id: batch.id }, 5, null, 'Sesi telah berakhir.')
         .then(function(result) {
-          if (!result || !result.ok) throw new Error(result && result.error || 'Arsip belum dikonfirmasi.');
-          showToast('Label Diarsipkan', 'Riwayat dan nomor pallet tetap tersimpan; stok tidak berubah.', 'success');
+          if (!result || !result.ok) throw new Error(result && result.error || 'Penghapusan belum dikonfirmasi.');
+          showToast('Riwayat Dihapus', 'Riwayat label dihapus; stok tidak berubah.', 'success');
           return loadPalletLabelBatches(true);
         }).catch(function(error) {
-          showToast('Arsip Gagal', error.message || 'Periksa koneksi.', 'error');
+          showToast('Hapus Gagal', error.message || 'Periksa koneksi.', 'error');
         });
     }
 
@@ -2651,7 +2651,7 @@
               et('span', 'text-[10px] text-slate-500 font-mono-code truncate', esc(whName(r.warehouseCategoryId))) +
               et('div', 'flex gap-1 shrink-0',
                 '<button onclick="printSingleRack(\'' + esc(r.code) + '\')" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-blue-700 hover:text-white text-[10px] font-semibold cursor-pointer">Cetak' + C_TAG + 'button>' +
-                (isSA() ? '<button onclick="delRack(\'' + esc(r.code) + '\')" class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 text-[10px] cursor-pointer">Arsip' + C_TAG + 'button>' : '')
+                (isSA() ? '<button onclick="delRack(\'' + esc(r.code) + '\')" class="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 text-[10px] cursor-pointer">Hapus' + C_TAG + 'button>' : '')
               )
             ) +
             et('div', 'text-xs font-mono-code font-extrabold text-slate-900 break-all', esc(r.code)) +
@@ -2725,19 +2725,39 @@
           if (useBin) parts.push('B01');
           var code = parts.join('-');
           if (!code) { showToast('Kolom Belum Dipilih', 'Pilih minimal satu kolom kode rak.', 'error'); return; }
-          if (state.racks.some(function(x) { return x.code === code; }) || add.some(function(x) { return x.code === code; })) dup.push(code);
+          if (state.racks.some(function(x) { return String(x.code).trim().toUpperCase() === code; }) || add.some(function(x) { return x.code === code; })) dup.push(code);
           else add.push({ code: code, zone: zone, warehouseCategoryId: wh, aisle: aisle, rack: rk, level: lv, bin: 'B01', maxVolM3: 4.5, maxPallets: 2 });
         }
       }
-      if (!add.length) { showToast('Duplikat Ditolak', 'Semua kode rak tersebut sudah ada.', 'error'); return; }
+      if (dup.length) {
+        var shown = dup.slice(0, 5).join(', ') + (dup.length > 5 ? ' dan ' + (dup.length - 5) + ' lainnya' : '');
+        showToast('Duplikat Ditolak', 'Rak dengan kode ini sudah ada: ' + shown + '. Tidak ada rak yang dibuat.', 'error');
+        return;
+      }
+      if (!add.length) { showToast('Tidak Ada Rak', 'Tidak ada kode rak yang dapat dibuat.', 'error'); return; }
       add.forEach(function(x) { state.racks.push(x); });
       addLog('Barcode Rak', 'GENERATE_RACKS', 'Buat ' + add.length + ' rak');
       saveState(false, true);
-      showToast('Sukses', add.length + ' rak dibuat' + (dup.length ? (', ' + dup.length + ' duplikat ditolak') : '') + '.', dup.length ? 'warning' : 'success');
+      showToast('Sukses', add.length + ' rak dibuat.', 'success');
       renderActiveModule();
     }
 
-    function delRack(code) { archiveMasterRecord('racks', code); }
+    function delRack(code) {
+      if (!isSA()) { showToast('Akses Ditolak', 'Hanya Super Admin yang dapat menghapus rak.', 'error'); return; }
+      var index = state.racks.findIndex(function(rack) { return rack.code === code; });
+      if (index === -1) { showToast('Rak Tidak Ditemukan', 'Rak sudah tidak tersedia.', 'error'); return; }
+      var contents = state.inventory.filter(function(item) { return item.rackCode === code && Number(item.qtyPcs) > 0; });
+      if (contents.length) {
+        window.alert('Rak ' + code + ' masih berisi ' + contents.length + ' SKU (' + contents.slice(0, 3).map(function(item) { return item.sku + ' x' + item.qtyPcs; }).join(', ') + (contents.length > 3 ? ', ...' : '') + ').\n\nPindahkan barang tersebut ke rak lain terlebih dahulu, baru rak dapat dihapus.');
+        return;
+      }
+      if (!window.confirm('Hapus rak "' + code + '" secara permanen? Tindakan ini tidak dapat dibatalkan.')) return;
+      state.racks.splice(index, 1);
+      addLog('Barcode Rak', 'DELETE_RACK', code);
+      saveState(false, true);
+      renderActiveModule();
+      showToast('Rak Dihapus', code + ' dihapus.', 'success');
+    }
     function printSingleRack(code) { var r = state.racks.find(function(x) { return x.code === code; }); if (r) printRacks([r]); }
 
     function printRacks(list) {

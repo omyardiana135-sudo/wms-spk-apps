@@ -392,7 +392,7 @@ function executeAction_(action, payload, token) {
     }
     if (action === 'generateSop') return generateSopViaGeminiServer_(payload);
     lock = LockService.getScriptLock();
-    if (!lock.tryLock(action === 'savePalletLabelBatch' || action === 'getPalletLabelBatches' || action === 'archivePalletLabelBatch' ? 5000 : 30000)) {
+    if (!lock.tryLock(action === 'savePalletLabelBatch' || action === 'getPalletLabelBatches' || action === 'archivePalletLabelBatch' || action === 'deletePalletLabelBatch' ? 5000 : 30000)) {
       return { ok: false, error: 'Database sedang digunakan. Silakan coba lagi.' };
     }
     locked = true;
@@ -452,10 +452,19 @@ function executeAction_(action, payload, token) {
         const labelBatch = savePalletLabelBatch_(payload);
         SpreadsheetApp.flush();
         return labelBatch;
+      case 'deletePalletLabelBatch':
+        const deletedBatch = deletePalletLabelBatch_(String(payload.id || ''), actor);
+        SpreadsheetApp.flush();
+        return deletedBatch;
       case 'archivePalletLabelBatch':
         const archivedBatch = archivePalletLabelBatch_(String(payload.id || ''), actor);
         SpreadsheetApp.flush();
         return archivedBatch;
+      case 'getUserPasswords':
+        if (actor.role !== 'SUPER_ADMIN') throw new Error('Hanya Super Admin yang dapat melihat password akun.');
+        const passwords = {};
+        authUsers_().forEach(function(user) { if (user && user.id) passwords[String(user.id)] = String(user.password === undefined || user.password === null ? '' : user.password); });
+        return { ok: true, passwords: passwords };
       case 'saveUser':
         const savedUser = saveUserAccount_(actor, payload.user);
         if (payload.user && String(payload.user.id) === String(actor.id) && payload.user.password) revokeAuthenticatedSession_(token);
@@ -864,6 +873,30 @@ function archivePalletLabelBatch_(id, actor) {
   batch.archivedBy = String(actor.id);
   sheet.getRange(batches.indexOf(batch) + 2, 1).setValue(JSON.stringify(batch));
   return { ok: true, batch: batch };
+}
+
+// Caller must hold the script lock. Label history is print-only and never affects stock.
+function deletePalletLabelBatch_(id, actor) {
+  if (!actor || actor.role !== 'SUPER_ADMIN' || !actor.id) {
+    throw new Error('Hanya Super Admin yang dapat menghapus riwayat label.');
+  }
+  const sheet = palletLabelSheet_();
+  const batches = readPalletLabelBatches_(sheet);
+  const matches = batches.filter(function(batch) { return batch.id === id; });
+  if (matches.length !== 1) throw new Error('Riwayat label tidak ditemukan atau tidak unik.');
+  const batch = matches[0];
+  const rowNumber = batches.indexOf(batch) + 2;
+  const remaining = batches.filter(function(item) { return item !== batch; });
+  const successor = remaining.find(function(item) { return item.seriesId === batch.seriesId; });
+  if (successor && batch.id === batch.seriesId) {
+    batches.forEach(function(item, index) {
+      if (item === batch || item.seriesId !== batch.seriesId) return;
+      item.seriesId = successor.id;
+      sheet.getRange(index + 2, 1).setValue(JSON.stringify(item));
+    });
+  }
+  sheet.deleteRow(rowNumber);
+  return { ok: true };
 }
 
 function palletLabelNumbers_(start, count) {

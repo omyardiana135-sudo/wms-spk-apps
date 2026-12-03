@@ -654,7 +654,8 @@ function fakePalletBackend() {
         setValue(value) { rows[row - 1][col - 1] = value; }
       };
     },
-    appendRow(row) { rows.push(Array.from(row)); }
+    appendRow(row) { rows.push(Array.from(row)); },
+    deleteRow(row) { rows.splice(row - 1, 1); }
   };
   const c = vm.createContext({
     LockService: { getScriptLock() { return {
@@ -693,6 +694,20 @@ test('pallet archive retains history and reserves numbers without touching other
   assert.match(c.executeAction_('savePalletLabelBatch', { ...first, id: 'PLB-3' }).error, /sudah tersimpan/);
   assert.equal(c.executeAction_('archivePalletLabelBatch', { id: 'PLB-2' }, 'staff').ok, false);
   assert.equal(c.executeAction_('archivePalletLabelBatch', { id: 'PLB-2' }, 'admin').ok, true);
+});
+
+test('pallet label history can be deleted permanently by super admin only', () => {
+  const { c, rows } = fakePalletBackend();
+  rows.push([JSON.stringify({ id: 'A', seriesId: 'A', start: 'PAL-001', count: 1, data: {}, request: {} })]);
+  rows.push([JSON.stringify({ id: 'B', seriesId: 'A', start: 'PAL-002', count: 1, data: {}, request: {} })]);
+  rows.push([JSON.stringify({ id: 'C', seriesId: 'C', start: 'PAL-001', count: 1, data: {}, request: {} })]);
+  assert.throws(() => c.deletePalletLabelBatch_('A', { id: 'staff', role: 'STAFF_GUDANG' }), /Super Admin/);
+  assert.throws(() => c.deletePalletLabelBatch_('X', { id: 'admin', role: 'SUPER_ADMIN' }), /tidak ditemukan/);
+  assert.equal(c.deletePalletLabelBatch_('A', { id: 'admin', role: 'SUPER_ADMIN' }).ok, true);
+  assert.equal(rows.length, 3);
+  assert.equal(JSON.parse(rows[1][0]).id, 'B');
+  assert.equal(JSON.parse(rows[1][0]).seriesId, 'B');
+  assert.equal(JSON.parse(rows[2][0]).seriesId, 'C');
 });
 
 test('label history remains readable during an unrelated database lock but writes stay locked', () => {
