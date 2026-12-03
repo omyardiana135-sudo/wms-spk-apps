@@ -1,6 +1,7 @@
 
     var STORAGE_KEY = 'pt_spk_nexus_wms_v60';
     var SESSION_KEY = 'pt_spk_nexus_wms_sess_v60';
+    var AUTH_TOKEN_KEY = SESSION_KEY + '_backend_token';
     var TEAM_CHAT_PENDING_KEY = SESSION_KEY + '_pending_chat';
     var PRIVATE_BACKEND_CLEANUP_KEY = STORAGE_KEY + '_private_backend_cleanup_v1';
     var MENU_ACCESS_VERSION = 4;
@@ -50,6 +51,7 @@
     var MENUS = [
       { id: 'dashboard', code: 'MOD-01', label: 'Dashboard', desc: 'Visibilitas real-time stok, IRA analytics, peta rak 2D, dan peringatan dini FEFO/SLOB.' },
       { id: 'inbound-supplier', code: 'MOD-16', label: 'Penerimaan', desc: 'Pencatatan kedatangan PO/SJ dari supplier, pengecekan QC, put-away ke rak, dan cetak GRN.' },
+      { id: 'return-receiving', code: 'MOD-28', label: 'Penerimaan Retur', desc: 'Catat retur dan siapkan konfirmasi email tanpa mengubah stok.' },
       { id: 'inventory', code: 'MOD-03', label: 'Stok', desc: 'Agregasi stok per SKU (klik baris untuk detail rak ke bawah), upload Excel, dan transfer antar rak.' },
       { id: 'opening-stock', code: 'MOD-25', label: 'Stok Awal', desc: 'Ajukan hasil hitung saldo awal per SKU, batch, dan rak untuk disetujui Kepala Gudang sebelum masuk ke inventori.' },
       { id: 'locations', code: 'MOD-17', label: 'Lokasi Rak', desc: 'Daftar lengkap rak yang berisi barang beserta nama rak, SKU di dalamnya, dan jumlah saldo.' },
@@ -80,6 +82,7 @@
     var MENU_ENGLISH = {
       dashboard: 'Dashboard',
       'inbound-supplier': 'Inbound',
+      'return-receiving': 'Return Receiving',
       inventory: 'Stock',
       'opening-stock': 'Opening Stock',
       locations: 'Rack Locations',
@@ -115,6 +118,7 @@
       var icons = {
         dashboard: 'dashboard',
         'inbound-supplier': 'inbound',
+        'return-receiving': 'inbound',
         inventory: 'inventory',
         'opening-stock': 'opening',
         locations: 'location',
@@ -158,7 +162,7 @@
 
     function getMenuCategory(menuId) {
       if (['dashboard', 'occupancy', 'reports', 'stock-mutation', 'locations'].indexOf(menuId) !== -1) return 'Dashboard & Laporan';
-      if (['inbound-supplier', 'dock', 'inventory', 'opening-stock', 'rack-barcode', 'pallet-label', 'rack-scanner', 'stock-adjustment', 'stock-opname', 'cycle-count', 'wh-transfer'].indexOf(menuId) !== -1) return 'Operasional Gudang';
+      if (['inbound-supplier', 'return-receiving', 'dock', 'inventory', 'opening-stock', 'rack-barcode', 'pallet-label', 'rack-scanner', 'stock-adjustment', 'stock-opname', 'cycle-count', 'wh-transfer'].indexOf(menuId) !== -1) return 'Operasional Gudang';
       if (['picking-list', 'outbound', 'delivery-tracking'].indexOf(menuId) !== -1) return 'Pengiriman & Surat Jalan';
       if (['employees', 'assets', 'vendor-evaluation', 'master-config', 'master-db', 'account', 'logs', 'sop-manager'].indexOf(menuId) !== -1) return 'Master Data & Sistem';
       return 'Lainnya';
@@ -208,6 +212,7 @@
     function canAccessMenu(u, menuId) {
       if (!u) return false;
       if (u.role === 'SUPER_ADMIN') return true;
+      if (menuId === 'return-receiving') menuId = 'inbound-supplier';
       var access = u.accessMenuIds;
       if (!Array.isArray(access)) access = getDefaultMenuAccess(u.role);
       return access.indexOf(menuId) !== -1;
@@ -397,6 +402,7 @@
     var isCloudSyncing = false;
     var pendingSpreadsheetPull = null;
     var localStateRevision = 0;
+    var accountDataRevision = 0;
     var doDraftItems = [];
     var dockFormItems = [];
     var whTransferDraftItems = [{ sku: '', inventoryId: '', qty: '1' }];
@@ -525,8 +531,24 @@
         } catch (e) { console.error('Tidak dapat menghapus konfigurasi backend lama dari penyimpanan lokal.', e); }
       }
       var users = Array.isArray(p.users) && p.users.length ? p.users : base.users;
+      if (isGasEnv()) {
+        users = users.map(function(user) {
+          var clean = Object.assign({}, user);
+          delete clean.password;
+          return clean;
+        });
+        if (hasPersistedAppState) {
+          p.users = users;
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(p)); }
+          catch (e) { console.error('Gagal menghapus kata sandi dari penyimpanan lokal.', e); }
+        }
+      }
       users.forEach(migrateUserMenuAccess);
       var isAuth = Boolean(s && s.isAuthenticated);
+      if (isGasEnv()) {
+        try { isAuth = isAuth && Boolean(sessionStorage.getItem(AUTH_TOKEN_KEY)); }
+        catch (e) { console.error('Gagal membaca sesi backend.', e); isAuth = false; }
+      }
       var uid = (s && s.currentUserId) || null;
       var okUser = isAuth && uid && users.some(function(u) { return u.id === uid && u.status === 'ACTIVE'; });
       var merged = Object.assign({}, base, p, {
@@ -867,13 +889,24 @@
       return typeof google !== 'undefined' && google.script && google.script.run;
     }
 
+    var backendSessionWarningShown = false;
     function callBackendApi(action, payload) {
       if (!isGasEnv()) return Promise.reject(new Error('Database hanya tersedia melalui deployment Apps Script privat.'));
+      var token;
+      try { token = sessionStorage.getItem(AUTH_TOKEN_KEY) || ''; }
+      catch (error) { return Promise.reject(new Error('Sesi backend tidak dapat dibaca.')); }
       return new Promise(function(resolve, reject) {
         google.script.run
-          .withSuccessHandler(resolve)
+          .withSuccessHandler(function(result) {
+            if (result && result.authRequired && state.isAuthenticated && !backendSessionWarningShown) {
+              backendSessionWarningShown = true;
+              updateSyncPill('Sesi Berakhir', 'bg-rose-500');
+              showToast('Sesi Berakhir', 'Login kembali. Perubahan tersimpan yang belum tersinkron tetap berada di perangkat.', 'warning');
+            }
+            resolve(result);
+          })
           .withFailureHandler(function(e) { reject(new Error(e && e.message ? e.message : 'Apps Script Error')); })
-          .apiCall(action, payload || {});
+          .apiCall(action, payload || {}, token);
       });
     }
 
@@ -888,7 +921,7 @@
       isCloudSyncing = true;
       var snapshotRevision = localStateRevision;
       var snap = {};
-      var keys = ['users', 'companySettings', 'recipientCompanies', 'suppliers', 'skuMaster', 'employeeCategories', 'employees', 'assets', 'vendorEvaluations', 'sopDocuments', 'materialCategories', 'warehouseCategories', 'racks', 'inventory', 'rackTransfers', 'supplierReceipts', 'warehouseTransfers', 'stockAdjustments', 'stockOpnames', 'openingStockRequests', 'bongkarMuat', 'cycleCounts', 'deliveryOrders', 'archivedDeliveryOrders', 'ledger', 'systemLogs', 'notifications'];
+      var keys = ['companySettings', 'recipientCompanies', 'suppliers', 'skuMaster', 'employeeCategories', 'employees', 'assets', 'vendorEvaluations', 'sopDocuments', 'materialCategories', 'warehouseCategories', 'racks', 'inventory', 'rackTransfers', 'supplierReceipts', 'warehouseTransfers', 'stockAdjustments', 'stockOpnames', 'openingStockRequests', 'bongkarMuat', 'cycleCounts', 'deliveryOrders', 'archivedDeliveryOrders', 'ledger', 'systemLogs', 'notifications'];
       keys.forEach(function(k) { snap[k] = state[k]; });
       callBackendApi('syncFullState', snap)
         .then(function(r) {
@@ -906,10 +939,11 @@
               return;
             }
             state.pendingCloudSync = false;
+            state.pendingCloudSyncUserId = null;
             try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
             updateSyncPill('Sheets Synced', 'bg-emerald-500');
           } else {
-            updateSyncPill('Sync Warning', 'bg-amber-500');
+            updateSyncPill(r && r.authRequired ? 'Sesi Berakhir' : 'Sync Warning', r && r.authRequired ? 'bg-rose-500' : 'bg-amber-500');
             console.error('Gagal menyinkronkan data ke Spreadsheet:', r && r.error ? r.error : 'Respons tidak valid.');
           }
         })
@@ -924,6 +958,7 @@
       cleanEmptyInventory();
       persistSessionLock();
       if (!skipCloud) {
+        if (!state.pendingCloudSync) state.pendingCloudSyncUserId = state.currentUserId || null;
         state.pendingCloudSync = true;
         state.lastSavedAt = Date.now();
         localStateRevision++;
@@ -992,6 +1027,7 @@
 
     function pullFromSpreadsheetBackground(silent) {
       if (!isGasEnv()) return;
+      if (!state.isAuthenticated || !state.currentUserId) return Promise.resolve(false);
       if (state.pendingCloudSync) {
         if (state.apiConfig && state.apiConfig.autoSync && !isCloudSyncing) syncPendingStateToSpreadsheet();
         if (!silent) showToast('Perubahan Belum Tersinkron', 'Perubahan lokal tetap disimpan. Sinkronkan terlebih dahulu sebelum menarik data dari Spreadsheet.', 'warning');
@@ -1003,6 +1039,7 @@
       }
       if (pendingSpreadsheetPull) return pendingSpreadsheetPull;
       var pullRevision = localStateRevision;
+      var pullAccountRevision = accountDataRevision;
       updateSyncPill('Sinkronisasi...', 'bg-blue-600 animate-pulse');
       pendingSpreadsheetPull = callBackendApi('getAllState')
         .then(function(res) {
@@ -1023,7 +1060,7 @@
               saveState(false, true);
               return false;
             }
-            if (Array.isArray(d.users) && d.users.length) {
+            if (pullAccountRevision === accountDataRevision && Array.isArray(d.users) && d.users.length) {
               state.users = d.users;
               state.users.forEach(migrateUserMenuAccess);
             }
@@ -1399,6 +1436,45 @@
       var idn = $('login-username').value.trim().toLowerCase();
       var pwd = $('login-password').value;
       var err = $('login-error');
+      if (isGasEnv()) {
+        if (isCloudSyncing) {
+          err.textContent = 'Sinkronisasi masih berlangsung. Coba lagi.';
+          err.classList.remove('hidden');
+          return Promise.resolve();
+        }
+        var loginButton = e.target.querySelector('button[type="submit"]');
+        if (loginButton) loginButton.disabled = true;
+        err.textContent = 'Memeriksa akun...';
+        err.classList.remove('hidden');
+        return callBackendApi('login', { identifier: idn, password: pwd }).then(function(result) {
+          if (!result || !result.ok || !result.token || !result.user) throw new Error(result && result.error || 'Login gagal.');
+          if ($('login-username').value.trim().toLowerCase() !== idn || $('login-password').value !== pwd) {
+            throw new Error('Data masuk berubah. Silakan tekan tombol masuk lagi.');
+          }
+          if (state.pendingCloudSync && state.pendingCloudSyncUserId !== result.user.id) {
+            throw new Error('Ada perubahan lokal yang belum tersinkron dari pengguna lain atau versi lama. Hubungi administrator.');
+          }
+          sessionStorage.setItem(AUTH_TOKEN_KEY, result.token);
+          backendSessionWarningShown = false;
+          state.users = state.users.filter(function(user) { return user.id !== result.user.id; });
+          state.users.push(result.user);
+          state.isAuthenticated = true;
+          state.currentUserId = result.user.id;
+          state.activeMenu = 'dashboard';
+          err.classList.add('hidden');
+          $('login-password').value = '';
+          saveState(true);
+          renderApp();
+          if (state.pendingCloudSync) {
+            syncPendingStateToSpreadsheet();
+            return;
+          }
+          return pullFromSpreadsheetBackground(false);
+        }).catch(function(error) {
+          err.textContent = error.message || 'Login gagal.';
+          err.classList.remove('hidden');
+        }).finally(function() { if (loginButton) loginButton.disabled = false; });
+      }
       function findUser() {
         return state.users.find(function(x) {
           if (!x || x.password === null || x.password === undefined) return false;
@@ -1443,16 +1519,28 @@
       });
     }
 
-    function logoutUser() {
+    function logoutUser(skipBackend) {
       var u = getUser();
       if (u) addLog('Auth', 'LOGOUT', 'User ' + u.name + ' logout.');
+      if (isGasEnv()) {
+        if (skipBackend !== true) {
+          callBackendApi('logout').then(function(result) {
+            if (!result || !result.ok) console.error('Gagal menutup sesi backend:', result && result.error);
+          }).catch(function(error) { console.error('Gagal menutup sesi backend:', error); });
+        }
+        try { sessionStorage.removeItem(AUTH_TOKEN_KEY); }
+        catch (error) { console.error('Gagal menghapus sesi backend.', error); }
+      }
       state.isAuthenticated = false;
       state.currentUserId = null;
       closeTeamChat();
+      if ($('crud-modal') && !$('crud-modal').classList.contains('hidden')) closeCrudModal();
+      if (typeof returnReceiptHistory !== 'undefined') returnReceiptHistory = [];
+      if (typeof returnReceiptPreview !== 'undefined') returnReceiptPreview = null;
       if ($('team-chat-body')) $('team-chat-body').innerHTML = '';
       teamChatBackendAvailable = false;
       if (typeof pendingVendorImport !== 'undefined') pendingVendorImport = null;
-      saveState(false, true);
+      saveState(true);
       renderApp();
     }
 

@@ -111,6 +111,7 @@ const DB_SCHEMA = {
   SystemLogs: [
     'id', 'timestamp', 'module', 'action', 'actor', 'role', 'detail'
   ],
+  ReturnReceipts: ['receiptJson'],
   PalletLabelBatches: ['batchJson'],
   TeamMessages: ['id', 'senderId', 'senderName', 'text', 'time', 'readByJson'], Notifications: [
     'id', 'targetRolesJson', 'title', 'message', 'menu',
@@ -148,14 +149,233 @@ function doPost(e) {
   return jsonResponse_({ ok: false, error: 'HTTP API dinonaktifkan. Gunakan aplikasi melalui deployment Apps Script privat.' });
 }
 
-function apiCall(action, payload) {
-  return executeAction_(action, payload || {});
+function apiCall(action, payload, token) {
+  return executeAction_(action, payload || {}, token);
 }
 
-function executeAction_(action, payload) {
+function authDigest_(value) {
+  return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(value)));
+}
+
+function authUsers_() {
+  const ss = SpreadsheetApp.openById(getSpreadsheetId_());
+  if (!ss.getSheetByName('Users')) throw new Error('Tabel Users tidak ditemukan.');
+  return readSheetAsObjects_(ss, 'Users');
+}
+
+function publicAuthUser_(user) {
+  const result = {};
+  DB_SCHEMA.Users.forEach(function(key) {
+    if (key !== 'password' && user[key] !== undefined) result[key] = user[key];
+  });
+  return result;
+}
+
+function authVersionKey_(id) {
+  return 'AUTH_VERSION_' + authDigest_(id);
+}
+
+function invalidateUserSessions_(id) {
+  PropertiesService.getScriptProperties().setProperty(authVersionKey_(id), Utilities.getUuid());
+}
+
+// Login attempts must be serialized with the script lock.
+function loginUser_(identifier, password) {
+  const login = String(identifier || '').trim().toLowerCase();
+  const secret = String(password === undefined || password === null ? '' : password);
+  if (!login || login.length > 200 || !secret || secret.length > 1000) throw new Error('Username atau kata sandi salah.');
+  const matches = authUsers_().filter(function(user) {
+    return String(user.username || '').trim().toLowerCase() === login || String(user.empCode || '').trim().toLowerCase() === login;
+  });
+  const user = matches.length === 1 ? matches[0] : null;
+  const properties = PropertiesService.getScriptProperties();
+  const failureKey = 'AUTH_FAIL_' + authDigest_(user ? user.id : '_unknown');
+  const now = Date.now();
+  const saved = properties.getProperty(failureKey);
+  let failures = saved ? JSON.parse(saved) : { count: 0, until: 0 };
+  if (failures.until <= now) failures = { count: 0, until: 0 };
+  if (failures.count >= 5) throw new Error('Terlalu banyak percobaan masuk. Coba lagi setelah 15 menit.');
+  if (!user || !user.id || user.status !== 'ACTIVE' || user.password === '' ||
+      user.password === undefined || user.password === null || authDigest_(user.password) !== authDigest_(secret)) {
+    failures.count++;
+    if (!failures.until) failures.until = now + 15 * 60 * 1000;
+    properties.setProperty(failureKey, JSON.stringify(failures));
+    throw new Error('Username atau kata sandi salah.');
+  }
+  properties.deleteProperty(failureKey);
+  const token = Utilities.getUuid() + '.' + Utilities.getUuid();
+  const expiresAt = now + 6 * 60 * 60 * 1000;
+  CacheService.getScriptCache().put('AUTH_' + authDigest_(token), JSON.stringify({
+    userId: String(user.id), passwordDigest: authDigest_(user.password),
+    version: properties.getProperty(authVersionKey_(user.id)) || '', expiresAt: expiresAt
+  }), 6 * 60 * 60);
+  return { ok: true, token: token, user: publicAuthUser_(user), expiresAt: expiresAt };
+}
+
+function requireAuthenticatedUser_(token) {
+  if (typeof token !== 'string' || !/^[0-9a-f-]{36}\.[0-9a-f-]{36}$/i.test(token)) throw new Error('Sesi telah berakhir. Silakan login kembali.');
+  const cached = CacheService.getScriptCache().get('AUTH_' + authDigest_(token));
+  if (!cached) throw new Error('Sesi telah berakhir. Silakan login kembali.');
+  const session = JSON.parse(cached);
+  if (!session.expiresAt || session.expiresAt <= Date.now()) throw new Error('Sesi telah berakhir. Silakan login kembali.');
+  const matches = authUsers_().filter(function(user) { return String(user.id) === session.userId; });
+  const user = matches.length === 1 ? matches[0] : null;
+  if (!user || user.status !== 'ACTIVE' || user.password === '' || user.password === undefined ||
+      user.password === null || authDigest_(user.password) !== session.passwordDigest ||
+      (PropertiesService.getScriptProperties().getProperty(authVersionKey_(session.userId)) || '') !== session.version) {
+    throw new Error('Sesi telah berakhir. Silakan login kembali.');
+  }
+  return user;
+}
+
+function revokeAuthenticatedSession_(token) {
+  if (typeof token !== 'string' || !/^[0-9a-f-]{36}\.[0-9a-f-]{36}$/i.test(token)) throw new Error('Sesi tidak valid.');
+  CacheService.getScriptCache().remove('AUTH_' + authDigest_(token));
+}
+
+function writeUserAccount_(user, create) {
+  const ss = SpreadsheetApp.openById(getSpreadsheetId_());
+  const sheet = ss.getSheetByName('Users');
+  if (!sheet || sheet.getLastRow() < 1) throw new Error('Tabel Users tidak ditemukan.');
+  let headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function(value) { return String(value || '').trim(); });
+  if (headers.indexOf('id') === -1) throw new Error('Struktur tabel Users tidak valid.');
+  const missing = DB_SCHEMA.Users.filter(function(key) { return headers.indexOf(key) === -1; });
+  if (missing.length) {
+    sheet.getRange(1, headers.length + 1, 1, missing.length).setValues([missing]);
+    headers = headers.concat(missing);
+  }
+  const last = sheet.getLastRow();
+  const range = last > 1 ? sheet.getRange(2, 1, last - 1, headers.length) : null;
+  const rows = range ? range.getValues() : [];
+  const formulas = range ? range.getFormulas() : [];
+  const idIndex = headers.indexOf('id');
+  const indexes = [];
+  rows.forEach(function(row, index) { if (String(row[idIndex]) === String(user.id)) indexes.push(index); });
+  if ((create && indexes.length) || (!create && indexes.length !== 1)) throw new Error('Akun tidak ditemukan atau ID akun tidak unik.');
+  const row = create ? headers.map(function() { return ''; }) : rows[indexes[0]].slice();
+  if (!create) formulas[indexes[0]].forEach(function(formula, index) { if (formula) row[index] = formula; });
+  DB_SCHEMA.Users.forEach(function(key) {
+    if (!Object.prototype.hasOwnProperty.call(user, key)) return;
+    const value = user[key];
+    if (typeof value === 'string' && (value.length > 48000 || value.charAt(0) === '=')) throw new Error('Data akun tidak valid.');
+    row[headers.indexOf(key)] = Array.isArray(value) ? JSON.stringify(value) : value;
+  });
+  const rowNumber = create ? last + 1 : indexes[0] + 2;
+  ['empCode', 'username', 'password'].forEach(function(key) {
+    sheet.getRange(rowNumber, headers.indexOf(key) + 1).setNumberFormat('@');
+  });
+  sheet.getRange(rowNumber, 1, 1, headers.length).setValues([row]);
+}
+
+function validateUserAccount_(user, users) {
+  if (!user.name || !user.username || !user.empCode || !user.password ||
+      ['SUPER_ADMIN', 'KEPALA_GUDANG', 'ADMIN_LOGISTIK', 'STAFF_GUDANG', 'SECURITY_GATE'].indexOf(user.role) === -1 ||
+      ['ACTIVE', 'INACTIVE'].indexOf(user.status) === -1 || !Array.isArray(user.accessMenuIds)) {
+    throw new Error('Data akun tidak lengkap atau tidak valid.');
+  }
+  const identifiers = [user.username, user.empCode].map(function(value) { return String(value).trim().toLowerCase(); });
+  if (users.some(function(other) {
+    if (String(other.id) === String(user.id)) return false;
+    return [other.username, other.empCode].some(function(value) {
+      return identifiers.indexOf(String(value || '').trim().toLowerCase()) !== -1;
+    });
+  })) throw new Error('Username atau ID karyawan sudah digunakan.');
+  if (user.accessMenuIds.some(function(value) { return typeof value !== 'string'; })) throw new Error('Hak akses menu tidak valid.');
+}
+
+function saveUserAccount_(actor, input) {
+  if (!actor || actor.role !== 'SUPER_ADMIN') throw new Error('Hanya Super Admin yang dapat mengelola akun.');
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Data akun tidak valid.');
+  const users = authUsers_();
+  const id = String(input.id || '');
+  const matches = id ? users.filter(function(user) { return String(user.id) === id; }) : [];
+  if (id && matches.length !== 1) throw new Error('Akun tidak ditemukan atau ID akun tidak unik.');
+  const previous = matches[0];
+  const user = Object.assign({}, previous || {}, {
+    id: id || 'USR-' + Utilities.getUuid(),
+    name: String(input.name || '').trim(),
+    username: String(input.username || '').trim().toLowerCase(),
+    empCode: String(input.empCode || '').trim().toUpperCase(),
+    title: String(input.title || ''),
+    role: String(input.role || ''),
+    assignedWarehouse: String(input.assignedWarehouse || ''),
+    status: String(input.status || ''),
+    email: String(input.email || '').trim().toLowerCase(),
+    accessMenuIds: input.accessMenuIds,
+    menuAccessVersion: input.menuAccessVersion
+  });
+  if (input.password) user.password = String(input.password);
+  if ((!previous || input.password) && String(user.password || '').length < 4) throw new Error('Password minimal 4 karakter.');
+  if (!previous) user.avatarUrl = '';
+  if (previous && previous.role === 'SUPER_ADMIN' && previous.status === 'ACTIVE' &&
+      (user.role !== 'SUPER_ADMIN' || user.status !== 'ACTIVE') &&
+      !users.some(function(item) { return item.id !== previous.id && item.role === 'SUPER_ADMIN' && item.status === 'ACTIVE'; })) {
+    throw new Error('Setidaknya satu Super Admin aktif harus tersedia.');
+  }
+  validateUserAccount_(user, users);
+  if (previous && input.password && String(previous.password) !== String(user.password)) invalidateUserSessions_(user.id);
+  writeUserAccount_(user, !previous);
+  return user;
+}
+
+function updateOwnAccount_(actor, input) {
+  const user = Object.assign({}, actor);
+  if (Object.prototype.hasOwnProperty.call(input, 'name')) user.name = String(input.name || '').trim();
+  if (Object.prototype.hasOwnProperty.call(input, 'username')) user.username = String(input.username || '').trim().toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(input, 'avatarUrl')) user.avatarUrl = String(input.avatarUrl || '');
+  if (Object.prototype.hasOwnProperty.call(input, 'password')) {
+    user.password = String(input.password || '');
+    if (user.password.length < 4) throw new Error('Password minimal 4 karakter.');
+  }
+  const validationUser = Object.assign({}, user, {
+    accessMenuIds: Array.isArray(user.accessMenuIds) ? user.accessMenuIds : []
+  });
+  validateUserAccount_(validationUser, authUsers_());
+  if (Object.prototype.hasOwnProperty.call(input, 'password') && String(actor.password) !== String(user.password)) invalidateUserSessions_(user.id);
+  writeUserAccount_(user, false);
+  return user;
+}
+
+function deleteUserAccount_(actor, id) {
+  if (!actor || actor.role !== 'SUPER_ADMIN') throw new Error('Hanya Super Admin yang dapat mengelola akun.');
+  id = String(id || '');
+  if (!id || id === String(actor.id) || id === 'USR-SA-00') throw new Error('Akun ini tidak dapat dihapus.');
+  const ss = SpreadsheetApp.openById(getSpreadsheetId_());
+  const sheet = ss.getSheetByName('Users');
+  if (!sheet || sheet.getLastRow() < 2) throw new Error('Akun tidak ditemukan.');
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  const idColumn = headers.indexOf('id') + 1;
+  if (!idColumn) throw new Error('Struktur tabel Users tidak valid.');
+  const matches = sheet.getRange(2, idColumn, sheet.getLastRow() - 1, 1).getValues().reduce(function(result, row, index) {
+    if (String(row[0]) === id) result.push(index + 2);
+    return result;
+  }, []);
+  if (matches.length !== 1) throw new Error('Akun tidak ditemukan atau ID akun tidak unik.');
+  invalidateUserSessions_(id);
+  sheet.deleteRow(matches[0]);
+}
+
+function rejectSheetFormulas_(value) {
+  if (typeof value === 'string') {
+    if (value.trimStart().charAt(0) === '=') throw new Error('Data tidak boleh diawali tanda = karena dapat menjadi rumus Spreadsheet.');
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach(rejectSheetFormulas_);
+  } else if (value && typeof value === 'object') {
+    Object.keys(value).forEach(function(key) {
+      rejectSheetFormulas_(key);
+      rejectSheetFormulas_(value[key]);
+    });
+  }
+}
+
+function executeAction_(action, payload, token) {
   let lock = null;
   let locked = false;
   try {
+    let actor = null;
+    if (action !== 'login') actor = requireAuthenticatedUser_(token);
     if (action === 'getTeamMessages') {
       const sheet = SpreadsheetApp.openById(getSpreadsheetId_()).getSheetByName('TeamMessages');
       if (sheet) return { ok: true, messages: listTeamMessages_(payload.limit, sheet) };
@@ -166,45 +386,247 @@ function executeAction_(action, payload) {
     }
     if (action === 'generateSop') return generateSopViaGeminiServer_(payload);
     lock = LockService.getScriptLock();
-    if (!lock.tryLock(action === 'savePalletLabelBatch' || action === 'getPalletLabelBatches' ? 5000 : 30000)) {
+    if (!lock.tryLock(action === 'savePalletLabelBatch' || action === 'getPalletLabelBatches' || action === 'archivePalletLabelBatch' ? 5000 : 30000)) {
       return { ok: false, error: 'Database sedang digunakan. Silakan coba lagi.' };
     }
     locked = true;
+    if (action !== 'login') actor = requireAuthenticatedUser_(token);
     switch (action) {
+      case 'login':
+        return loginUser_(payload.identifier, payload.password);
+      case 'logout':
+        revokeAuthenticatedSession_(token);
+        return { ok: true };
       case 'getAllState':
         return { ok: true, data: readFullDatabaseState_() };
       case 'getTeamMessages':
         return { ok: true, messages: listTeamMessages_(payload.limit) };
       case 'sendTeamMessage':
-        const savedMessage = saveTeamMessage_(payload.message);
+        const message = Object.assign({}, payload.message, { senderId: actor.id, senderName: actor.name, readBy: [String(actor.id)] });
+        rejectSheetFormulas_(message);
+        const savedMessage = saveTeamMessage_(message);
         SpreadsheetApp.flush();
         return savedMessage;
       case 'markTeamMessagesRead':
-        const readMessages = markTeamMessagesRead_(payload.userId, payload.messageIds);
+        const readMessages = markTeamMessagesRead_(actor.id, payload.messageIds);
         SpreadsheetApp.flush();
         return readMessages;
       case 'getPalletLabelBatches':
         return { ok: true, batches: readPalletLabelBatches_() };
+      case 'getReturnReceipts':
+        requireReturnAccess_(actor);
+        return { ok: true, receipts: readReturnReceipts_() };
+      case 'saveReturnReceipt':
+        requireReturnAccess_(actor);
+        return saveReturnReceipt_(actor, payload);
+      case 'getReturnEvidence':
+        requireReturnAccess_(actor);
+        return getReturnEvidence_(payload);
       case 'savePalletLabelBatch':
         const labelBatch = savePalletLabelBatch_(payload);
         SpreadsheetApp.flush();
         return labelBatch;
+      case 'archivePalletLabelBatch':
+        if (!backendAuthorizationComplete_()) throw new Error('Arsip belum tersedia karena pemeriksaan hak akses backend belum selesai.');
+        const archivedBatch = archivePalletLabelBatch_(String(payload.id || ''), actor);
+        SpreadsheetApp.flush();
+        return archivedBatch;
+      case 'saveUser':
+        const savedUser = saveUserAccount_(actor, payload.user);
+        if (payload.user && String(payload.user.id) === String(actor.id) && payload.user.password) revokeAuthenticatedSession_(token);
+        SpreadsheetApp.flush();
+        return { ok: true, user: publicAuthUser_(savedUser) };
+      case 'deleteUser':
+        deleteUserAccount_(actor, payload.id);
+        SpreadsheetApp.flush();
+        return { ok: true };
+      case 'updateOwnProfile':
+        const ownUser = updateOwnAccount_(actor, payload);
+        if (Object.prototype.hasOwnProperty.call(payload, 'password')) revokeAuthenticatedSession_(token);
+        SpreadsheetApp.flush();
+        return { ok: true, user: publicAuthUser_(ownUser) };
       case 'syncFullState':
+        rejectSheetFormulas_(payload);
         writeFullDatabaseState_(payload);
         return { ok: true, syncedAt: new Date().toISOString() };
       case 'saveRacks':
-        if (Array.isArray(payload && payload.racks)) {
-          overwriteSheetRows_(SpreadsheetApp.openById(getSpreadsheetId_()), 'Racks', payload.racks);
-        }
-        return { ok: true, count: (payload && payload.racks && payload.racks.length) || 0 };
+        throw new Error('API penyimpanan rak lama tidak tersedia.');
       default:
         return { ok: false, error: 'Unknown API action: ' + action };
     }
   } catch (err) {
-    return { ok: false, error: err.message };
+    return { ok: false, error: err.message, authRequired: err.message === 'Sesi telah berakhir. Silakan login kembali.' };
   } finally {
     if (locked) lock.releaseLock();
   }
+}
+
+function backendAuthorizationComplete_() {
+  return false;
+}
+
+function requireReturnAccess_(actor) {
+  const defaultRoles = ['KEPALA_GUDANG', 'ADMIN_LOGISTIK', 'STAFF_GUDANG'];
+  const access = Array.isArray(actor.accessMenuIds) ? actor.accessMenuIds : null;
+  const hasDefault = defaultRoles.indexOf(actor.role) !== -1;
+  const legacyGrant = Number(actor.menuAccessVersion || 0) < 3 && hasDefault;
+  if (actor.role !== 'SUPER_ADMIN' &&
+      !(access ? access.indexOf('inbound-supplier') !== -1 || legacyGrant : hasDefault)) {
+    throw new Error('Akses penerimaan diperlukan untuk mencatat atau melihat retur.');
+  }
+}
+
+function returnReceiptsSheet_() {
+  const ss = SpreadsheetApp.openById(getSpreadsheetId_());
+  let sheet = ss.getSheetByName('ReturnReceipts');
+  if (!sheet) sheet = ss.insertSheet('ReturnReceipts');
+  if (sheet.getLastRow() === 0) sheet.getRange(1, 1).setValue('receiptJson');
+  if (String(sheet.getRange(1, 1).getValue()) !== 'receiptJson') {
+    throw new Error('Struktur riwayat retur tidak valid.');
+  }
+  return sheet;
+}
+
+function readReturnReceipts_() {
+  const sheet = returnReceiptsSheet_();
+  const last = sheet.getLastRow();
+  if (last < 2) return [];
+  return sheet.getRange(2, 1, last - 1, 1).getValues().map(function(row) {
+    const receipt = JSON.parse(String(row[0]));
+    if (!receipt || !receipt.id || !Array.isArray(receipt.items) || !Array.isArray(receipt.photos)) {
+      throw new Error('Riwayat retur tidak valid. Hubungi administrator.');
+    }
+    return receipt;
+  });
+}
+
+function returnEvidenceFolder_() {
+  const properties = PropertiesService.getScriptProperties();
+  let id = properties.getProperty('RETURN_EVIDENCE_FOLDER_ID');
+  if (!id) {
+    const folder = DriveApp.createFolder('NexusWMS - Bukti Penerimaan Retur');
+    id = folder.getId();
+    properties.setProperty('RETURN_EVIDENCE_FOLDER_ID', id);
+    return folder;
+  }
+  return DriveApp.getFolderById(id);
+}
+
+function decodeReturnPhoto_(photo) {
+  if (!photo || typeof photo.name !== 'string' || !photo.name.trim() || photo.name.length > 200 ||
+      typeof photo.dataUrl !== 'string') throw new Error('Foto bukti tidak valid.');
+  const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/i.exec(photo.dataUrl);
+  if (!match || match[2].length > 2796204) throw new Error('Foto harus JPG, PNG, atau WebP dan maksimal 2 MB per file.');
+  const bytes = Utilities.base64Decode(match[2]);
+  if (!bytes.length || bytes.length > 2 * 1024 * 1024) throw new Error('Foto harus berukuran maksimal 2 MB per file.');
+  const first = bytes.slice(0, 12).map(function(value) { return value & 255; });
+  const type = match[1].toLowerCase();
+  const valid = type === 'image/jpeg' ? first[0] === 255 && first[1] === 216 && first[2] === 255 :
+    type === 'image/png' ? first.slice(0, 8).join(',') === '137,80,78,71,13,10,26,10' :
+    first.slice(0, 4).join(',') === '82,73,70,70' && first.slice(8, 12).join(',') === '87,69,66,80';
+  if (!valid) throw new Error('Isi foto tidak sesuai dengan jenis gambar.');
+  return { name: photo.name.trim(), type: type, bytes: bytes };
+}
+
+function saveReturnReceipt_(actor, payload) {
+  if (!payload || !/^RET-[A-Za-z0-9-]{1,100}$/.test(String(payload.id || ''))) throw new Error('ID retur tidak valid.');
+  const requestHash = authDigest_(JSON.stringify(payload));
+  const existing = readReturnReceipts_().filter(function(row) { return row.id === payload.id; });
+  if (existing.length > 1) throw new Error('ID retur tidak unik. Hubungi administrator.');
+  if (existing.length) {
+    if (existing[0].requestHash !== requestHash) throw new Error('ID retur sudah digunakan untuk data berbeda.');
+    return { ok: true, receipt: existing[0] };
+  }
+  const sj = String(payload.sj || '').trim();
+  const receivedAt = String(payload.receivedAt || '');
+  const parsedDate = new Date(receivedAt + ':00Z');
+  if (!sj || sj.length > 150 || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(receivedAt) ||
+      isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 16) !== receivedAt) {
+    throw new Error('Nomor SJ dan tanggal terima yang valid wajib diisi.');
+  }
+  rejectSheetFormulas_({ sj: sj, detail: payload.detail || '' });
+  const ss = SpreadsheetApp.openById(getSpreadsheetId_());
+  const warehouses = readSheetAsObjects_(ss, 'WarehouseCategories').filter(function(row) { return !row.archivedAt; });
+  const sender = warehouses.find(function(row) { return String(row.id) === String(payload.senderId); });
+  const receiver = warehouses.find(function(row) { return String(row.id) === String(payload.receiverId); });
+  if (!sender || !receiver) throw new Error('Pilih gudang pengirim dan penerima yang tersedia.');
+  const master = readSheetAsObjects_(ss, 'SkuMaster').filter(function(row) { return !row.archivedAt; });
+  if (!Array.isArray(payload.items) || !payload.items.length || payload.items.length > 100) throw new Error('Isi 1 sampai 100 baris SKU.');
+  const conditions = ['Baik', 'Rusak', 'Kemasan Penyok', 'Kadaluarsa/ED Dekat'];
+  const items = payload.items.map(function(item) {
+    if (!item || typeof item !== 'object') throw new Error('Data baris SKU tidak valid.');
+    const sku = master.find(function(row) { return String(row.sku) === String(item.sku); });
+    const sjQty = item.sjQty, physicalQty = item.physicalQty;
+    if (!sku || !Number.isFinite(sjQty) || !Number.isFinite(physicalQty) ||
+        sjQty < 0 || physicalQty < 0 || sjQty > 1000000000 || physicalQty > 1000000000 ||
+        Math.abs(sjQty * 1000000 - Math.round(sjQty * 1000000)) > 0.0001 ||
+        Math.abs(physicalQty * 1000000 - Math.round(physicalQty * 1000000)) > 0.0001 ||
+        conditions.indexOf(item.condition) === -1) throw new Error('SKU, jumlah, atau kondisi barang tidak valid.');
+    return { sku: String(sku.sku), name: String(sku.name), uom: String(sku.uom || ''),
+      sjQty: sjQty, physicalQty: physicalQty,
+      difference: (Math.round(physicalQty * 1000000) - Math.round(sjQty * 1000000)) / 1000000,
+      condition: item.condition };
+  });
+  const mismatch = items.some(function(item) { return item.difference !== 0 || item.condition !== 'Baik'; });
+  const detail = mismatch ? String(payload.detail || '').trim() : '';
+  const actions = mismatch && Array.isArray(payload.actions) ? payload.actions : [];
+  const photos = mismatch && Array.isArray(payload.photos) ? payload.photos : [];
+  const validActions = ['Revisi SJ', 'Pembuatan Berita Acara', 'Pengembalian Barang'];
+  if (mismatch && (!detail || detail.length > 4000 || !actions.length || actions.some(function(action) {
+    return validActions.indexOf(action) === -1;
+  }) || !photos.length || photos.length > 5)) {
+    throw new Error('Isi detail temuan, pilih tindak lanjut, dan lampirkan 1 sampai 5 foto bukti.');
+  }
+  const decoded = photos.map(decodeReturnPhoto_);
+  const receipt = { id: payload.id, requestHash: requestHash, sj: sj, receivedAt: receivedAt,
+    senderId: String(sender.id), senderName: String(sender.code || '') + ' - ' + String(sender.name || ''),
+    receiverId: String(receiver.id), receiverName: String(receiver.code || '') + ' - ' + String(receiver.name || ''),
+    status: mismatch ? 'Tidak Sesuai' : 'Sesuai', items: items, detail: detail, actions: actions,
+    photos: [], createdBy: String(actor.id), createdByName: String(actor.name || ''), createdAt: new Date().toISOString() };
+  const createdFiles = [];
+  let attemptedAppend = false;
+  try {
+    if (decoded.length) {
+      const folder = returnEvidenceFolder_();
+      decoded.forEach(function(photo, index) {
+        const digest = authDigest_(Utilities.base64Encode(photo.bytes));
+        const fileName = payload.id + '-' + index + '-' + digest + '-' + photo.name;
+        const matches = folder.getFilesByName(fileName);
+        let file = matches.hasNext() ? matches.next() : null;
+        if (file && (matches.hasNext() || file.getMimeType() !== photo.type ||
+            authDigest_(Utilities.base64Encode(file.getBlob().getBytes())) !== digest)) {
+          throw new Error('Foto bukti yang tersimpan sebelumnya tidak valid atau tidak unik.');
+        }
+        if (!file) {
+          file = folder.createFile(Utilities.newBlob(photo.bytes, photo.type, fileName));
+          createdFiles.push(file);
+        }
+        receipt.photos.push({ id: file.getId(), name: photo.name, type: photo.type });
+      });
+    }
+    const json = JSON.stringify(receipt);
+    if (json.length > 48000) throw new Error('Data retur terlalu besar untuk disimpan.');
+    attemptedAppend = true;
+    returnReceiptsSheet_().appendRow([json]);
+    SpreadsheetApp.flush();
+  } catch (error) {
+    const cleanupErrors = [];
+    if (!attemptedAppend) createdFiles.forEach(function(file) {
+      try { file.setTrashed(true); } catch (cleanupError) { cleanupErrors.push(cleanupError.message); }
+    });
+    throw new Error('Penerimaan retur belum dapat dikonfirmasi: ' + error.message +
+      (attemptedAppend ? ' Coba kirim ulang tanpa mengubah formulir.' : '') +
+      (cleanupErrors.length ? ' Pembersihan foto gagal: ' + cleanupErrors.join('; ') : ''));
+  }
+  return { ok: true, receipt: receipt };
+}
+
+function getReturnEvidence_(payload) {
+  const receipt = readReturnReceipts_().find(function(row) { return row.id === String(payload.receiptId || ''); });
+  const photo = receipt && receipt.photos.find(function(item) { return item.id === String(payload.photoId || ''); });
+  if (!photo) throw new Error('Foto bukti tidak ditemukan dalam riwayat retur.');
+  const bytes = DriveApp.getFileById(photo.id).getBlob().getBytes();
+  return { ok: true, name: photo.name, dataUrl: 'data:' + photo.type + ';base64,' + Utilities.base64Encode(bytes) };
 }
 
 function generateSopViaGeminiServer_(payload) {
@@ -286,6 +708,23 @@ function readPalletLabelBatches_(existingSheet) {
   });
 }
 
+// Caller must hold the script lock and authenticate the actor on the server.
+function archivePalletLabelBatch_(id, actor) {
+  if (!actor || actor.role !== 'SUPER_ADMIN' || !actor.id) {
+    throw new Error('Hanya Super Admin yang dapat mengarsipkan label.');
+  }
+  const sheet = palletLabelSheet_();
+  const batches = readPalletLabelBatches_(sheet);
+  const matches = batches.filter(function(batch) { return batch.id === id; });
+  if (matches.length !== 1) throw new Error('Riwayat label tidak ditemukan atau tidak unik.');
+  const batch = matches[0];
+  if (batch.archivedAt) return { ok: true, batch: batch };
+  batch.archivedAt = new Date().toISOString();
+  batch.archivedBy = String(actor.id);
+  sheet.getRange(batches.indexOf(batch) + 2, 1).setValue(JSON.stringify(batch));
+  return { ok: true, batch: batch };
+}
+
 function palletLabelNumbers_(start, count) {
   const match = /^(.*?)(\d+)$/.exec(String(start || '').trim());
   if (!match || start.length > 40 || !Number.isSafeInteger(Number(match[2])) ||
@@ -338,6 +777,7 @@ function savePalletLabelBatch_(payload) {
     const series = batches.filter(function(batch) { return batch.seriesId === seriesId; });
     const first = series.find(function(batch) { return batch.id === seriesId; });
     if (!first) throw new Error('Riwayat label tidak ditemukan. Muat ulang dan coba lagi.');
+    if (!series.some(function(batch) { return !batch.archivedAt; })) throw new Error('Semua kelompok label dalam seri ini sudah diarsipkan.');
     const last = series[series.length - 1];
     const previous = palletLabelNumbers_(last.start, last.count);
     if (!previous) throw new Error('Nomor riwayat label tidak valid.');
@@ -475,7 +915,7 @@ function readFullDatabaseState_() {
   }
   ensureAllSheetsExist_(ss);
 
-  const users = readSheetAsObjects_(ss, 'Users');
+  const users = readSheetAsObjects_(ss, 'Users').map(publicAuthUser_);
   const compRows = readSheetAsObjects_(ss, 'CompanySettings');
   const companySettings = compRows.length > 0 ? compRows[0] : null;
   const recipientCompanies = readSheetAsObjects_(ss, 'RecipientCompanies');
@@ -590,7 +1030,6 @@ function writeFullDatabaseState_(data) {
   const ss = SpreadsheetApp.openById(getSpreadsheetId_());
   ensureAllSheetsExist_(ss);
 
-  if (Array.isArray(data.users) && data.users.length > 0) overwriteSheetRows_(ss, 'Users', data.users);
   if (data.companySettings && typeof data.companySettings === 'object') overwriteSheetRows_(ss, 'CompanySettings', [data.companySettings]);
   if (Array.isArray(data.recipientCompanies)) overwriteSheetRows_(ss, 'RecipientCompanies', data.recipientCompanies);
   if (Array.isArray(data.suppliers)) overwriteSheetRows_(ss, 'Suppliers', data.suppliers);

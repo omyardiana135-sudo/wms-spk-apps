@@ -3468,9 +3468,7 @@
       }).join('');
 
       var userRows = pgUsers.items.map(function(x, idx) {
-        var pwdCell = isSA()
-          ? et('td', 'py-2 font-mono-code', '<span id="upwd-' + idx + '" data-masked="1">********' + C_TAG + 'span> <button type="button" onclick="toggleTablePwd(\'upwd-' + idx + '\',this,\'' + esc(x.password) + '\')" class="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-sans cursor-pointer">Lihat' + C_TAG + 'button>')
-          : et('td', 'py-2 font-mono-code text-slate-400', '********');
+        var pwdCell = et('td', 'py-2 font-mono-code text-slate-400', '********');
         var btns = isSA()
           ? et('td', 'py-2 text-right space-x-1', '<button onclick="openUserModal(\'' + x.id + '\')" class="px-2 py-1 rounded bg-slate-100 cursor-pointer">Edit' + C_TAG + 'button>' + (x.id !== 'USR-SA-00' ? '<button onclick="delUser(\'' + x.id + '\')" class="px-2 py-1 rounded bg-rose-50 text-rose-600 cursor-pointer">Hapus' + C_TAG + 'button>' : ''))
           : '';
@@ -3522,9 +3520,36 @@
       );
     }
 
-    function upAvatar(ev) { var f = ev.target.files && ev.target.files[0]; if (f) compressImage(f, 160, 160).then(function(u) { getUser().avatarUrl = u; saveState(false, true); renderApp(); }); }
+    function applyBackendUser(user) {
+      accountDataRevision++;
+      var index = state.users.findIndex(function(item) { return item.id === user.id; });
+      if (index === -1) state.users.push(user); else state.users[index] = user;
+      saveState(true);
+      renderApp();
+    }
+    function updateOwnAccountOnBackend(data) {
+      return callBackendApi('updateOwnProfile', data).then(function(result) {
+        if (!result || !result.ok || !result.user) throw new Error(result && result.error || 'Perubahan akun belum dikonfirmasi.');
+        return result.user;
+      });
+    }
+    function upAvatar(ev) {
+      var f = ev.target.files && ev.target.files[0];
+      if (!f) return;
+      compressImage(f, 160, 160).then(function(url) {
+        if (!isGasEnv()) { getUser().avatarUrl = url; saveState(false, true); renderApp(); return; }
+        return updateOwnAccountOnBackend({ avatarUrl: url }).then(applyBackendUser);
+      }).catch(function(error) { showToast('Foto Gagal Disimpan', error.message || 'Periksa koneksi.', 'error'); });
+    }
     function saveOwnProfile(e) {
       e.preventDefault();
+      if (isGasEnv()) {
+        var name = $('sf-n').value.trim(), username = $('sf-u').value.trim().toLowerCase();
+        return updateOwnAccountOnBackend({ name: name, username: username }).then(function(user) {
+          applyBackendUser(user);
+          showToast('Sukses', 'Profil tersimpan di database.', 'success');
+        }).catch(function(error) { showToast('Profil Gagal Disimpan', error.message || 'Periksa koneksi.', 'error'); });
+      }
       var u = getUser(), previousName = u.name, previousUsername = u.username;
       u.name = $('sf-n').value;
       u.username = $('sf-u').value.trim().toLowerCase();
@@ -3538,6 +3563,13 @@
       var password = $('pw1').value;
       if (password.length < 4) { showToast('Password Terlalu Pendek', 'Password minimal 4 karakter.', 'error'); return; }
       if (password !== $('pw2').value) { showToast('Password Tidak Cocok', 'Konfirmasi password tidak sama.', 'error'); return; }
+      if (isGasEnv()) {
+        if (state.pendingCloudSync || isCloudSyncing) { showToast('Sinkronisasi Belum Selesai', 'Tunggu sampai perubahan tersinkron sebelum mengganti password.', 'warning'); return; }
+        return updateOwnAccountOnBackend({ password: password }).then(function() {
+          logoutUser(true);
+          showToast('Password Diubah', 'Silakan login kembali menggunakan password baru.', 'success');
+        }).catch(function(error) { showToast('Password Gagal Diubah', error.message || 'Periksa koneksi.', 'error'); });
+      }
       var u = getUser(), previousPassword = u.password;
       u.password = password;
       if (!saveState(false, true)) { u.password = previousPassword; return; }
@@ -3572,19 +3604,20 @@
       migrateUserMenuAccess(u);
       var roles = ['SUPER_ADMIN', 'KEPALA_GUDANG', 'ADMIN_LOGISTIK', 'STAFF_GUDANG', 'SECURITY_GATE'];
       var access = Array.isArray(u.accessMenuIds) ? u.accessMenuIds : getDefaultMenuAccess(u.role);
-      var accessItems = MENUS.map(function(m) {
+      var assignableMenus = MENUS.filter(function(m) { return m.id !== 'return-receiving'; });
+      var accessItems = assignableMenus.map(function(m) {
         return '<label class="flex items-start gap-2 p-2 rounded-lg border bg-slate-50"><input type="checkbox" name="um-access" value="' + m.id + '"' + (access.indexOf(m.id) !== -1 ? ' checked' : '') + ' onchange="updateUserAccessCount()" /><span><span class="font-bold">' + esc(m.code) + '</span><br/><span class="text-slate-600">' + esc(m.label) + '</span></span></label>';
       }).join('');
-      var selectedAccessCount = MENUS.filter(function(menu) { return access.indexOf(menu.id) !== -1; }).length;
+      var selectedAccessCount = assignableMenus.filter(function(menu) { return access.indexOf(menu.id) !== -1; }).length;
       var html = '<form onsubmit="saveUserModal(event,\'' + (id || '') + '\')" class="grid grid-cols-2 gap-3 text-xs">' +
         et('div', '', '<label class="font-semibold">ID Karyawan' + C_TAG + 'label><input id="um-c" value="' + esc(u.empCode) + '" required class="w-full px-3 py-2 rounded-xl border font-mono-code" />') +
         et('div', '', '<label class="font-semibold">Nama' + C_TAG + 'label><input id="um-n" value="' + esc(u.name) + '" required class="w-full px-3 py-2 rounded-xl border" />') +
         et('div', '', '<label class="font-semibold">Username' + C_TAG + 'label><input id="um-u" value="' + esc(u.username) + '" required class="w-full px-3 py-2 rounded-xl border font-mono-code" />') +
-        et('div', '', '<label class="font-semibold">Password' + C_TAG + 'label><input id="um-p" value="' + esc(u.password) + '" required class="w-full px-3 py-2 rounded-xl border font-mono-code" />') +
+        et('div', '', '<label class="font-semibold">Password' + C_TAG + 'label><input id="um-p" type="password" ' + (id && isGasEnv() ? 'placeholder="Kosongkan jika tidak diubah"' : 'value="' + esc(u.password) + '" required') + ' class="w-full px-3 py-2 rounded-xl border font-mono-code" />') +
         et('div', 'col-span-2', '<label class="font-semibold">Email Terdaftar' + C_TAG + 'label><input id="um-email" type="email" value="' + esc(u.email || '') + '" placeholder="nama@perusahaan.com" class="w-full px-3 py-2 rounded-xl border mt-1" />') +
         et('div', '', '<label class="font-semibold">Role' + C_TAG + 'label><select id="um-r" onchange="applyDefaultRoleAccess(this.value)" class="w-full px-3 py-2 rounded-xl border font-mono-code">' + roles.map(function(r) { return '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + r + C_TAG + 'option>'; }).join('') + C_TAG + 'select>') +
         et('div', '', '<label class="font-semibold">Gudang' + C_TAG + 'label><select id="um-w" class="w-full px-3 py-2 rounded-xl border">' + whOpts(u.assignedWarehouse, 'WH-ALL') + C_TAG + 'select>') +
-        et('div', 'col-span-2', '<div class="flex items-center justify-between gap-2 mb-2"><div><label class="font-semibold">Hak Akses Menu (' + MENUS.length + ' modul)</label><div id="um-access-count" class="text-[10px] text-slate-500">' + selectedAccessCount + ' modul dipilih untuk role ini.</div></div><button type="button" onclick="toggleAllUserAccess(this)" class="px-2.5 py-1 rounded border bg-slate-50 cursor-pointer">Pilih Semua / Lepas Semua</button></div><div class="grid grid-cols-1 sm:grid-cols-2 max-h-[55vh] overflow-y-auto gap-2">' + accessItems + C_TAG + 'div>') +
+        et('div', 'col-span-2', '<div class="flex items-center justify-between gap-2 mb-2"><div><label class="font-semibold">Hak Akses Menu (' + assignableMenus.length + ' pilihan)</label><div class="text-[10px] text-slate-500">Penerimaan Retur mengikuti akses Penerimaan.</div><div id="um-access-count" class="text-[10px] text-slate-500">' + selectedAccessCount + ' modul dipilih untuk role ini.</div></div><button type="button" onclick="toggleAllUserAccess(this)" class="px-2.5 py-1 rounded border bg-slate-50 cursor-pointer">Pilih Semua / Lepas Semua</button></div><div class="grid grid-cols-1 sm:grid-cols-2 max-h-[55vh] overflow-y-auto gap-2">' + accessItems + C_TAG + 'div>') +
         et('div', 'col-span-2 flex justify-end gap-2 pt-2', '<button type="button" onclick="closeCrudModal()" class="px-4 py-2 rounded-xl border cursor-pointer">Batal' + C_TAG + 'button><button type="submit" class="px-5 py-2 rounded-xl bg-blue-700 text-white font-semibold cursor-pointer">Simpan' + C_TAG + 'button>') +
         C_TAG + 'form>';
       openCrudModal('AKUN PENGGUNA', id ? ('Edit ' + u.name) : 'Tambah User Baru', html);
@@ -3613,6 +3646,20 @@
       var access = Array.prototype.map.call(document.querySelectorAll('#crud-modal-body input[name="um-access"]:checked'), function(b) { return b.value; });
       var d = { empCode: $('um-c').value.trim().toUpperCase(), name: $('um-n').value, title: $('um-r').value, username: $('um-u').value.trim().toLowerCase(), password: $('um-p').value, email: ($('um-email').value || '').trim().toLowerCase(), role: $('um-r').value, assignedWarehouse: $('um-w').value === 'ALL' ? 'WH-ALL' : $('um-w').value, status: 'ACTIVE', avatarUrl: '', accessMenuIds: access, menuAccessVersion: MENU_ACCESS_VERSION };
       if (!d.username || !d.empCode) { showToast('Data Akun Belum Lengkap', 'Isi username dan ID karyawan.', 'error'); return; }
+      if (isGasEnv()) {
+        d.id = id || '';
+        return callBackendApi('saveUser', { user: d }).then(function(result) {
+          if (!result || !result.ok || !result.user) throw new Error(result && result.error || 'Akun belum dikonfirmasi.');
+          closeCrudModal();
+          if (id === state.currentUserId && d.password) {
+            logoutUser(true);
+            showToast('Password Diubah', 'Silakan login kembali menggunakan password baru.', 'success');
+            return;
+          }
+          applyBackendUser(result.user);
+          showToast('Akun Disimpan', 'Akun tersimpan di database.', 'success');
+        }).catch(function(error) { showToast('Akun Gagal Disimpan', error.message || 'Periksa koneksi.', 'error'); });
+      }
       var previousUsers = state.users.slice(), previousLogs = state.systemLogs.slice();
       var previousPending = state.pendingCloudSync, previousSavedAt = state.lastSavedAt;
       if (id) { var i = state.users.findIndex(function(x) { return x.id === id; }); if (i !== -1) state.users[i] = Object.assign({}, state.users[i], d); }
@@ -3629,7 +3676,21 @@
       renderApp();
       showToast('Akun Disimpan di Perangkat', 'Untuk login dari perangkat lain, aktifkan sinkronisasi dan tunggu status Sheets Synced.', 'warning');
     }
-    function delUser(id) { if (id !== 'USR-SA-00') { state.users = state.users.filter(function(x) { return x.id !== id; }); saveState(false, true); renderApp(); } }
+    function delUser(id) {
+      if (id === 'USR-SA-00') return;
+      if (isGasEnv()) {
+        return callBackendApi('deleteUser', { id: id }).then(function(result) {
+          if (!result || !result.ok) throw new Error(result && result.error || 'Penghapusan akun belum dikonfirmasi.');
+          accountDataRevision++;
+          state.users = state.users.filter(function(x) { return x.id !== id; });
+          saveState(true);
+          renderApp();
+        }).catch(function(error) { showToast('Akun Gagal Dihapus', error.message || 'Periksa koneksi.', 'error'); });
+      }
+      state.users = state.users.filter(function(x) { return x.id !== id; });
+      saveState(false, true);
+      renderApp();
+    }
 
     /* MOD-11: SYSTEM LOGS (SUPER ADMIN ONLY) */
     function getFilteredLogs() {

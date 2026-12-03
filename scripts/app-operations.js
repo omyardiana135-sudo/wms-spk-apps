@@ -20,6 +20,7 @@
         switch (state.activeMenu) {
           case 'dashboard': renderDashboard(c); break;
           case 'inbound-supplier': renderInboundSupplier(c); break;
+          case 'return-receiving': renderReturnReceiving(c); break;
           case 'inventory': renderInventory(c); break;
           case 'opening-stock': renderOpeningStock(c); break;
           case 'locations': renderLocations(c); break;
@@ -72,6 +73,317 @@
           }
         }
       }
+    }
+
+    var returnReceiptHistory = [];
+    var returnReceiptPreview = null;
+    var returnPendingRequest = null;
+    var returnPendingOwner = null;
+    var returnSaveInFlight = false;
+    var returnReceiptTab = 'form';
+
+    function returnWarehouseOptions() {
+      return '<option value="" disabled selected>Pilih gudang...</option>' +
+        state.warehouseCategories.filter(function(w) { return !w.archivedAt; }).map(function(w) {
+          return '<option value="' + esc(w.id) + '">' + esc(w.code + ' - ' + w.name) + '</option>';
+        }).join('');
+    }
+
+    function returnSkuRowHtml() {
+      var options = '<option value="" disabled selected>Pilih SKU...</option>' +
+        state.skuMaster.filter(function(s) { return !s.archivedAt; }).map(function(s) {
+          return '<option value="' + esc(s.sku) + '">' + esc(s.sku + ' - ' + s.name) + '</option>';
+        }).join('');
+      return '<div class="return-item grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 rounded-xl border p-3">' +
+        '<label class="lg:col-span-2 font-semibold">SKU<select class="return-sku w-full px-3 py-2 rounded-xl border" required onchange="updateReturnStatus()">' + options + '</select></label>' +
+        '<label class="font-semibold">Qty SJ<input class="return-sjqty w-full px-3 py-2 rounded-xl border" type="number" min="0" max="1000000000" step="0.000001" required oninput="updateReturnStatus()" /></label>' +
+        '<label class="font-semibold">Qty Fisik<input class="return-physical w-full px-3 py-2 rounded-xl border" type="number" min="0" max="1000000000" step="0.000001" required oninput="updateReturnStatus()" /></label>' +
+        '<label class="font-semibold">Selisih<input class="return-difference w-full px-3 py-2 rounded-xl border bg-slate-50" readonly value="-" /></label>' +
+        '<label class="font-semibold">Kondisi<select data-searchable="1" class="return-condition w-full px-3 py-2 rounded-xl border" onchange="updateReturnStatus()"><option selected>Baik</option><option>Rusak</option><option>Kemasan Penyok</option><option>Kadaluarsa/ED Dekat</option></select></label>' +
+        '<button type="button" class="text-rose-700 text-left font-semibold" onclick="removeReturnSkuRow(this)">Hapus baris</button></div>';
+    }
+
+    function renderReturnReceiving(c) {
+      var localNow = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+      c.innerHTML = '<div class="space-y-4 text-xs">' +
+        '<div class="rounded-2xl bg-white border p-4 md:p-5"><h2 class="text-lg font-bold">Penerimaan Retur</h2>' +
+        '<p class="text-slate-600 mt-1">Catatan dan konfirmasi email saja; tidak menambah atau mengurangi stok.</p></div>' +
+        '<div role="tablist" aria-label="Penerimaan retur" class="flex flex-wrap gap-2">' +
+        '<button id="return-tab-button-form" type="button" role="tab" aria-controls="return-form" onclick="switchReturnReceiptTab(\'form\')">Form Penerimaan</button>' +
+        '<button id="return-tab-button-history" type="button" role="tab" aria-controls="return-panel-history" onclick="switchReturnReceiptTab(\'history\')">Riwayat Retur</button></div>' +
+        '<form id="return-form" role="tabpanel" aria-labelledby="return-tab-button-form" onsubmit="saveReturnReceiving(event)" class="rounded-2xl bg-white border p-4 md:p-5 space-y-4">' +
+        '<fieldset id="return-fields" class="space-y-4"><div class="grid grid-cols-1 md:grid-cols-2 gap-3">' +
+        '<label class="font-semibold">No. Surat Jalan Retur<input id="return-sj" required maxlength="150" class="w-full px-3 py-2 rounded-xl border" /></label>' +
+        '<label class="font-semibold">Tanggal &amp; Jam Terima<input id="return-date" type="datetime-local" value="' + localNow + '" required class="w-full px-3 py-2 rounded-xl border" /></label>' +
+        '<label class="font-semibold">Gudang Pengirim<select id="return-sender" required class="w-full px-3 py-2 rounded-xl border">' + returnWarehouseOptions() + '</select></label>' +
+        '<label class="font-semibold">Diterima di Gudang<select id="return-receiver" required class="w-full px-3 py-2 rounded-xl border">' + returnWarehouseOptions() + '</select></label></div>' +
+        '<div class="flex flex-wrap justify-between items-center gap-2"><h3 class="font-bold text-sm">Rincian SKU</h3><span id="return-status" class="rounded-full bg-slate-100 px-3 py-1 font-semibold">Belum lengkap</span></div>' +
+        '<div id="return-items" class="space-y-2">' + returnSkuRowHtml() + '</div>' +
+        '<button type="button" onclick="addReturnSkuRow()" class="px-3 py-2 rounded-xl border font-semibold">+ Tambah SKU</button>' +
+        '<section id="return-finding" class="hidden rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-3">' +
+        '<h3 class="font-bold">Laporan Ketidaksesuaian</h3>' +
+        '<label class="block font-semibold">Detail Temuan<textarea id="return-detail" maxlength="4000" rows="3" class="w-full px-3 py-2 rounded-xl border"></textarea></label>' +
+        '<label class="block font-semibold">Foto Bukti (1-5 foto JPG, PNG, atau WebP; maks. 2 MB per foto)<input id="return-photos" type="file" accept="image/jpeg,image/png,image/webp" multiple class="block w-full mt-1" /></label>' +
+        '<label class="block font-semibold">Tindak Lanjut<select id="return-action" data-searchable="1" class="w-full px-3 py-2 rounded-xl border"><option value="" disabled selected>Pilih tindak lanjut...</option><option>Revisi SJ</option><option>Pembuatan Berita Acara</option><option>Pengembalian Barang</option></select></label></section></fieldset>' +
+        '<button id="return-save" type="submit" class="px-5 py-2 rounded-xl bg-teal-700 text-white font-semibold">Simpan &amp; Siapkan Email</button>' +
+        '<p id="return-retry-note" class="hidden text-amber-700">Hasil simpan belum pasti. Tekan tombol lagi untuk mengirim ulang data yang sama tanpa membuat catatan ganda.</p></form>' +
+        '<div id="return-panel-history" role="tabpanel" aria-labelledby="return-tab-button-history" class="rounded-2xl bg-white border p-4 md:p-5"><div class="flex items-center justify-between gap-2"><h3 class="font-bold text-sm">Riwayat Retur</h3>' +
+        '<button type="button" onclick="loadReturnReceiptHistory()" class="px-3 py-2 rounded-xl border">Refresh</button></div><div id="return-history" class="mt-3 text-slate-600">Memuat riwayat...</div></div></div>';
+      if (returnPendingRequest || returnSaveInFlight) {
+        $('return-fields').disabled = true;
+        $('return-retry-note').classList.remove('hidden');
+        if (returnPendingOwner !== state.currentUserId) {
+          $('return-save').disabled = true;
+          $('return-retry-note').textContent = 'Ada penyimpanan retur dari akun lain yang belum dipastikan. Login kembali dengan akun tersebut untuk mencoba ulang.';
+        } else if (returnSaveInFlight) {
+          $('return-save').disabled = true;
+        } else {
+          $('return-save').textContent = 'Coba Simpan Lagi';
+        }
+      }
+      switchReturnReceiptTab(returnReceiptTab);
+    }
+
+    function switchReturnReceiptTab(tab) {
+      returnReceiptTab = tab === 'history' ? 'history' : 'form';
+      ['form', 'history'].forEach(function(name) {
+        var active = returnReceiptTab === name;
+        var panel = $(name === 'form' ? 'return-form' : 'return-panel-history');
+        var button = $('return-tab-button-' + name);
+        if (panel) panel.classList.toggle('hidden', !active);
+        if (button) {
+          button.setAttribute('aria-selected', active ? 'true' : 'false');
+          button.className = 'rounded-xl px-4 py-2 font-semibold cursor-pointer ' +
+            (active ? 'bg-blue-700 text-white' : 'border bg-white text-slate-700');
+        }
+      });
+      if (returnReceiptTab === 'history') loadReturnReceiptHistory();
+    }
+
+    function addReturnSkuRow() {
+      var container = $('return-items');
+      if (container.querySelectorAll('.return-item').length >= 100) {
+        showToast('Batas SKU', 'Maksimal 100 baris SKU per retur.', 'warning');
+        return;
+      }
+      container.insertAdjacentHTML('beforeend', returnSkuRowHtml());
+      if (typeof enhanceSearchableSelects === 'function') enhanceSearchableSelects(container.lastElementChild);
+      updateReturnStatus();
+    }
+
+    function removeReturnSkuRow(button) {
+      var container = $('return-items');
+      if (container.querySelectorAll('.return-item').length === 1) {
+        showToast('SKU Diperlukan', 'Minimal satu baris SKU diperlukan.', 'warning');
+        return;
+      }
+      button.closest('.return-item').remove();
+      updateReturnStatus();
+    }
+
+    function updateReturnStatus() {
+      var rows = $('return-items').querySelectorAll('.return-item');
+      var incomplete = false, mismatch = false;
+      Array.prototype.forEach.call(rows, function(row) {
+        var a = row.querySelector('.return-sjqty'), b = row.querySelector('.return-physical');
+        var valid = a.value !== '' && b.value !== '' && a.validity.valid && b.validity.valid;
+        var diff = valid ? (Math.round(Number(b.value) * 1000000) - Math.round(Number(a.value) * 1000000)) / 1000000 : null;
+        row.querySelector('.return-difference').value = diff === null ? '-' : diff;
+        if (!valid || !row.querySelector('.return-sku').value) incomplete = true;
+        if ((diff !== null && diff !== 0) || row.querySelector('.return-condition').value !== 'Baik') mismatch = true;
+      });
+      var status = $('return-status');
+      status.textContent = mismatch ? 'Tidak Sesuai' : incomplete ? 'Belum lengkap' : 'Sesuai';
+      status.className = 'rounded-full px-3 py-1 font-semibold ' +
+        (mismatch ? 'bg-rose-100 text-rose-800' : incomplete ? 'bg-slate-100' : 'bg-emerald-100 text-emerald-800');
+      $('return-finding').classList.toggle('hidden', !mismatch);
+      ['return-detail', 'return-photos', 'return-action'].forEach(function(id) { $(id).required = mismatch; });
+    }
+
+    function returnPhotoData(file) {
+      return new Promise(function(resolve, reject) {
+        if (!/^image\/(?:jpeg|png|webp)$/.test(file.type) || !file.size || file.size > 2 * 1024 * 1024) {
+          reject(new Error('Foto harus JPG, PNG, atau WebP dengan ukuran maksimal 2 MB.')); return;
+        }
+        var reader = new FileReader();
+        reader.onload = function() { resolve({ name: file.name, dataUrl: reader.result }); };
+        reader.onerror = function() { reject(new Error('Foto tidak dapat dibaca.')); };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function saveReturnReceiving(event) {
+      event.preventDefault();
+      if (!isGasEnv()) {
+        showToast('Database Tidak Tersedia', 'Buka aplikasi melalui Apps Script untuk menyimpan retur.', 'error');
+        return;
+      }
+      var button = $('return-save'), fields = $('return-fields');
+      if (button.disabled || returnSaveInFlight) return;
+      if (returnPendingRequest && returnPendingOwner !== state.currentUserId) {
+        showToast('Akun Berbeda', 'Login dengan akun yang membuat retur untuk mencoba ulang.', 'error');
+        return;
+      }
+      button.disabled = true;
+      var prepare;
+      if (returnPendingRequest) {
+        prepare = Promise.resolve(returnPendingRequest);
+      } else {
+        var rows = Array.prototype.map.call($('return-items').querySelectorAll('.return-item'), function(row) {
+          return { sku: row.querySelector('.return-sku').value, sjQty: Number(row.querySelector('.return-sjqty').value),
+            physicalQty: Number(row.querySelector('.return-physical').value), condition: row.querySelector('.return-condition').value };
+        });
+        var files = Array.prototype.slice.call($('return-photos').files || []);
+        var mismatch = rows.some(function(item) { return item.sjQty !== item.physicalQty || item.condition !== 'Baik'; });
+        if (mismatch && files.length > 5) {
+          button.disabled = false;
+          showToast('Terlalu Banyak Foto', 'Maksimal 5 foto per retur.', 'error');
+          return;
+        }
+        if (!window.crypto || !window.crypto.getRandomValues) {
+          button.disabled = false;
+          showToast('Gagal Menyimpan', 'Browser tidak mendukung ID transaksi yang aman.', 'error');
+          return;
+        }
+        var random = new Uint8Array(16);
+        window.crypto.getRandomValues(random);
+        var id = 'RET-' + Array.prototype.map.call(random, function(value) { return value.toString(16).padStart(2, '0'); }).join('');
+        var draft = { id: id, sj: $('return-sj').value.trim(), receivedAt: $('return-date').value,
+          senderId: $('return-sender').value, receiverId: $('return-receiver').value, items: rows,
+          detail: mismatch ? $('return-detail').value.trim() : '', actions: mismatch ? [$('return-action').value] : [], photos: [] };
+        prepare = Promise.all((mismatch ? files : []).map(returnPhotoData)).then(function(photos) { draft.photos = photos; return draft; });
+      }
+      returnPendingOwner = state.currentUserId;
+      returnSaveInFlight = true;
+      fields.disabled = true;
+      prepare.then(function(request) {
+        returnPendingRequest = request;
+        return callBackendApi('saveReturnReceipt', request).then(function(result) {
+          if (!result || !result.ok || !result.receipt) {
+            var message = result && result.error || 'Respons penyimpanan tidak valid.';
+            if (result && !/belum dapat dikonfirmasi/.test(message)) {
+              returnPendingRequest = null;
+              returnPendingOwner = null;
+            }
+            throw new Error(message);
+          }
+          returnPendingRequest = null;
+          returnSaveInFlight = false;
+          var owner = returnPendingOwner;
+          returnPendingOwner = null;
+          showToast('Retur Disimpan', 'Catatan retur tersimpan. Periksa dan salin format email.', 'success');
+          if (state.currentUserId === owner && state.activeMenu === 'return-receiving') {
+            renderActiveModule();
+            openReturnEmailPreview(result.receipt);
+          }
+        });
+      }).catch(function(error) {
+        returnSaveInFlight = false;
+        var currentButton = $('return-save'), currentFields = $('return-fields'), note = $('return-retry-note');
+        if (currentButton && currentFields && note) {
+          currentButton.disabled = Boolean(returnPendingRequest && returnPendingOwner !== state.currentUserId);
+          currentFields.disabled = Boolean(returnPendingRequest);
+          note.classList.toggle('hidden', !returnPendingRequest);
+          if (returnPendingRequest && returnPendingOwner === state.currentUserId) currentButton.textContent = 'Coba Simpan Lagi';
+        }
+        showToast('Retur Belum Terkonfirmasi', error.message || 'Periksa koneksi lalu coba lagi.', 'error');
+      });
+    }
+
+    function loadReturnReceiptHistory() {
+      var container = $('return-history');
+      if (!container) return;
+      if (!isGasEnv()) { container.textContent = 'Riwayat tersedia melalui Apps Script.'; return; }
+      var userId = state.currentUserId;
+      container.textContent = 'Memuat riwayat...';
+      callBackendApi('getReturnReceipts').then(function(result) {
+        if (state.currentUserId !== userId || $('return-history') !== container) return;
+        if (!result || !result.ok || !Array.isArray(result.receipts)) throw new Error(result && result.error || 'Respons tidak valid.');
+        returnReceiptHistory = result.receipts.slice().reverse();
+        container.innerHTML = returnReceiptHistory.length ? returnReceiptHistory.map(function(receipt, index) {
+          return '<div class="flex flex-wrap justify-between items-center gap-2 border-b py-3"><div><strong>' +
+            esc(receipt.sj) + '</strong> · ' + esc(receipt.status) + '<br/><span class="text-slate-500">' +
+            esc(receipt.receivedAt.replace('T', ' ') + ' · ' + receipt.senderName + ' → ' + receipt.receiverName) +
+            '</span></div><button type="button" onclick="openReturnHistoryPreview(' + index + ')" class="px-3 py-2 rounded-xl border">Lihat Email &amp; Foto</button></div>';
+        }).join('') : 'Belum ada penerimaan retur.';
+      }).catch(function(error) {
+        if ($('return-history') === container) container.textContent = 'Riwayat gagal dimuat: ' + error.message;
+      });
+    }
+
+    function returnEmailText(receipt) {
+      var subject = 'Konfirmasi Penerimaan Retur - SJ ' + receipt.sj;
+      var lines = ['Yth. Tim Gudang,', '', 'Berikut konfirmasi penerimaan barang retur:', '',
+        'No. Surat Jalan: ' + receipt.sj, 'Gudang Pengirim: ' + receipt.senderName,
+        'Diterima di Gudang: ' + receipt.receiverName, 'Tanggal & Jam Terima: ' + receipt.receivedAt.replace('T', ' '),
+        'Status: ' + receipt.status, '', 'Rincian SKU:'];
+      receipt.items.forEach(function(item, index) {
+        lines.push((index + 1) + '. ' + item.name + ' (' + item.sku + ') - SJ: ' + item.sjQty + ' ' + item.uom +
+          ', Fisik: ' + item.physicalQty + ' ' + item.uom + ', Selisih: ' + item.difference + ' ' + item.uom +
+          ', Kondisi: ' + item.condition);
+      });
+      if (receipt.status === 'Tidak Sesuai') {
+        lines.push('', 'Laporan Ketidaksesuaian:', 'Detail Temuan: ' + receipt.detail,
+          'Tindak Lanjut: ' + receipt.actions.join(', '), 'Foto Bukti: ' + receipt.photos.map(function(photo) { return photo.name; }).join(', '));
+      }
+      lines.push('', 'Terima kasih.', receipt.createdByName || 'Tim Gudang');
+      return { subject: subject, body: lines.join('\n') };
+    }
+
+    function openReturnHistoryPreview(index) {
+      if (returnReceiptHistory[index]) openReturnEmailPreview(returnReceiptHistory[index]);
+    }
+
+    function openReturnEmailPreview(receipt) {
+      returnReceiptPreview = receipt;
+      var email = returnEmailText(receipt);
+      var photos = receipt.photos.map(function(photo, index) {
+        return '<button type="button" onclick="downloadReturnEvidence(' + index + ')" class="px-3 py-2 rounded-xl border">' + esc(photo.name) + '</button>';
+      }).join(' ');
+      openCrudModal('KONFIRMASI RETUR', 'Format Email Konfirmasi Penerimaan Retur',
+        '<div class="space-y-3 text-xs"><label class="block font-semibold">Subjek Email<input id="return-email-subject" readonly value="' +
+        esc(email.subject) + '" class="w-full px-3 py-2 rounded-xl border" /></label><label class="block font-semibold">Isi Email<textarea id="return-email-body" readonly rows="16" class="w-full px-3 py-2 rounded-xl border">' +
+        esc(email.body) + '</textarea></label><div class="flex flex-wrap gap-2"><button type="button" onclick="copyReturnEmail(\'subject\')" class="px-3 py-2 rounded-xl border">Copy Subjek</button>' +
+        '<button type="button" onclick="copyReturnEmail(\'body\')" class="px-3 py-2 rounded-xl border">Copy Isi Email</button>' +
+        '<button type="button" onclick="sendReturnEmail()" class="px-3 py-2 rounded-xl bg-blue-700 text-white">Kirim Email</button></div>' +
+        (photos ? '<div><strong>Unduh foto bukti:</strong><div class="flex flex-wrap gap-2 mt-2">' + photos +
+          '</div><p class="text-slate-500 mt-1">Lampirkan foto secara manual di aplikasi email.</p></div>' : '') + '</div>');
+    }
+
+    function copyReturnEmail(part) {
+      var input = $('return-email-' + part);
+      if (!input) return;
+      if (!navigator.clipboard || !navigator.clipboard.writeText) {
+        input.focus(); input.select();
+        showToast('Salin Manual', 'Teks sudah dipilih. Gunakan perintah salin di perangkat.', 'warning');
+        return;
+      }
+      navigator.clipboard.writeText(input.value).then(function() {
+        showToast('Tersalin', 'Teks email disalin.', 'success');
+      }).catch(function(error) {
+        input.focus(); input.select();
+        showToast('Salin Gagal', (error.message || 'Akses clipboard ditolak.') + ' Salin teks yang dipilih secara manual.', 'error');
+      });
+    }
+
+    function sendReturnEmail() {
+      if (!returnReceiptPreview) return;
+      var email = returnEmailText(returnReceiptPreview);
+      window.location.href = 'mailto:?subject=' + encodeURIComponent(email.subject) + '&body=' + encodeURIComponent(email.body);
+      if (returnReceiptPreview.photos.length) showToast('Lampirkan Foto', 'Unduh dan lampirkan foto bukti secara manual.', 'warning');
+    }
+
+    function downloadReturnEvidence(index) {
+      var receipt = returnReceiptPreview;
+      var photo = receipt && receipt.photos[index];
+      if (!photo) return;
+      callBackendApi('getReturnEvidence', { receiptId: receipt.id, photoId: photo.id }).then(function(result) {
+        if (!result || !result.ok || !result.dataUrl) throw new Error(result && result.error || 'Foto tidak tersedia.');
+        var link = document.createElement('a');
+        link.href = result.dataUrl;
+        link.download = result.name;
+        link.click();
+      }).catch(function(error) { showToast('Foto Gagal Diunduh', error.message, 'error'); });
     }
 
     var rackCameraStream = null;
@@ -1885,7 +2197,7 @@
       var values = Object.create(null);
       palletLabelBatches.forEach(function(batch, index) {
         var select = $('pl-history-select-' + index), copies = $('pl-history-copies-' + index), add = $('pl-history-add-' + index);
-        if (select && copies && add) values[batch.id] = { select: select.value, copies: copies.value, add: add.value };
+        if (select && copies) values[batch.id] = { select: select.value, copies: copies.value, add: add ? add.value : '1' };
       });
       palletLabelBatches = palletLabelDeferredBatches;
       palletLabelDeferredBatches = null;
@@ -1910,12 +2222,15 @@
           numbers.map(function(number, i) { return '<option value="' + i + '"' + (selection === String(i) ? ' selected' : '') + '>' + esc(number) + '</option>'; }).join('');
         return '<div class="rounded-xl border p-3 space-y-2"><div class="font-bold">' + esc(batch.data.name) +
           ' (' + esc(batch.data.sku) + ')</div><div>' + esc(numbers[0]) + ' – ' + esc(numbers[numbers.length - 1]) +
-          ' · ' + esc(batch.createdAt) + '</div><div class="flex flex-wrap gap-2 items-end">' +
+          ' · ' + esc(batch.createdAt) + (batch.archivedAt ? ' · Diarsipkan ' + esc(batch.archivedAt) : '') + '</div><div class="flex flex-wrap gap-2 items-end">' +
           '<label>Nomor untuk cetak ulang<select id="pl-history-select-' + index + '" class="block border rounded-lg p-2">' + options + '</select></label>' +
           '<label>Salinan per nomor<input id="pl-history-copies-' + index + '" type="number" min="1" max="200" value="' + esc(saved ? saved.copies : '1') + '" class="block border rounded-lg p-2 w-24" /></label>' +
           '<button type="button" onclick="reprintPalletLabelBatch(' + index + ')" class="rounded-lg bg-blue-700 text-white px-3 py-2 cursor-pointer">Cetak Ulang</button>' +
+          (batch.archivedAt ? '' :
           '<label>Jumlah pallet baru<input id="pl-history-add-' + index + '" type="number" min="1" max="200" value="' + esc(saved ? saved.add : '1') + '" class="block border rounded-lg p-2 w-24" /></label>' +
-          '<button type="button" onclick="extendPalletLabelBatch(' + index + ')" class="rounded-lg border px-3 py-2 cursor-pointer">Tambah &amp; Cetak</button></div></div>';
+          '<button type="button" onclick="extendPalletLabelBatch(' + index + ')" class="rounded-lg border px-3 py-2 cursor-pointer">Tambah &amp; Cetak</button>' +
+          (isSA() ? '<button type="button" onclick="archivePalletLabelBatch(' + index + ')" class="rounded-lg border border-rose-300 text-rose-700 px-3 py-2 cursor-pointer">Arsipkan</button>' : '')) +
+          '</div></div>';
       }).join('') || '<p class="text-slate-500">Belum ada label tersimpan.</p>';
     }
 
@@ -1991,9 +2306,23 @@
       printSavedPalletLabels(batch.data, pages);
     }
 
+    function archivePalletLabelBatch(index) {
+      var batch = palletLabelBatches[index];
+      if (!batch || batch.archivedAt || !isSA()) return;
+      if (!confirm('Arsipkan kelompok label ' + batch.start + ' (' + batch.data.sku + ')? Riwayat dan nomor tetap tersimpan; stok tidak berubah.')) return;
+      return callBackendApiWithBusyRetry('archivePalletLabelBatch', { id: batch.id }, 5, null, 'Sesi telah berakhir.')
+        .then(function(result) {
+          if (!result || !result.ok) throw new Error(result && result.error || 'Arsip belum dikonfirmasi.');
+          showToast('Label Diarsipkan', 'Riwayat dan nomor pallet tetap tersimpan; stok tidak berubah.', 'success');
+          return loadPalletLabelBatches(true);
+        }).catch(function(error) {
+          showToast('Arsip Gagal', error.message || 'Periksa koneksi.', 'error');
+        });
+    }
+
     function extendPalletLabelBatch(index) {
-      var batch = palletLabelBatches[index], count = Number($('pl-history-add-' + index).value);
-      if (!batch || !Number.isInteger(count) || count < 1 || count > 200) {
+      var batch = palletLabelBatches[index], input = $('pl-history-add-' + index), count = input ? Number(input.value) : NaN;
+      if (!batch || batch.archivedAt || !Number.isInteger(count) || count < 1 || count > 200) {
         showToast('Jumlah Tidak Valid', 'Masukkan jumlah nomor baru 1–200.', 'error'); return;
       }
       return savePalletLabelRequest({ seriesId: batch.seriesId, count: count }, function(saved) {

@@ -89,6 +89,8 @@ test('a removed account does not fall back to the first administrator', () => {
 test('slow background spreadsheet pulls do not queue overlapping requests', async () => {
   const { c } = app();
   c.isGasEnv = () => true;
+  c.state.isAuthenticated = true;
+  c.state.currentUserId = 'a';
   c.state.pendingCloudSync = false;
   let resolvePull, calls = 0;
   c.callBackendApi = () => {
@@ -413,6 +415,7 @@ function fakeChatBackend() {
   vm.runInContext(backend, c);
   c.getSpreadsheetId_ = function() { return 'test'; };
   c.ensureAllSheetsExist_ = function() {};
+  c.requireAuthenticatedUser_ = token => ({ id: token || 'a', name: token === 'b' ? 'B' : 'A', role: 'STAFF_GUDANG' });
   return { c, rows, holdLock() { held = true; }, releaseLock() { held = false; } };
 }
 
@@ -422,7 +425,7 @@ test('shared chat writes use one lock and persist messages and read status', () 
   assert.equal(c.executeAction_('sendTeamMessage', { message }).ok, true);
   assert.equal(c.executeAction_('sendTeamMessage', { message }).ok, true);
   assert.equal(rows.length, 2);
-  assert.equal(c.executeAction_('markTeamMessagesRead', { userId: 'b', messageIds: ['m1'] }).ok, true);
+  assert.equal(c.executeAction_('markTeamMessagesRead', { userId: 'b', messageIds: ['m1'] }, 'b').ok, true);
   assert.deepEqual(Array.from(c.executeAction_('getTeamMessages', { limit: 10 }).messages[0].readBy), ['a', 'b']);
 });
 
@@ -490,7 +493,7 @@ test('two accounts exchange a message through shared chat storage', async () => 
     fixture.c.renderApp = function() {};
     fixture.c.showToast = function() {};
     fixture.c.saveState = function() { return true; };
-    fixture.c.callBackendApi = function(action, payload) { return Promise.resolve(server.executeAction_(action, payload)); };
+    fixture.c.callBackendApi = function(action, payload) { return Promise.resolve(server.executeAction_(action, payload, id)); };
   }
   first.nodes['team-chat-text'] = { value: 'Shared message' };
   await first.c.sendTeamChat({ preventDefault() {} });
@@ -647,7 +650,8 @@ function fakePalletBackend() {
     getRange(row, col, height = 1, width = 1) {
       return {
         getValue() { return rows[row - 1][col - 1]; },
-        getValues() { return rows.slice(row - 1, row - 1 + height).map(r => r.slice(col - 1, col - 1 + width)); }
+        getValues() { return rows.slice(row - 1, row - 1 + height).map(r => r.slice(col - 1, col - 1 + width)); },
+        setValue(value) { rows[row - 1][col - 1] = value; }
       };
     },
     appendRow(row) { rows.push(Array.from(row)); }
@@ -661,8 +665,38 @@ function fakePalletBackend() {
   });
   vm.runInContext(backend, c);
   c.getSpreadsheetId_ = () => 'test';
+  c.requireAuthenticatedUser_ = token => token === 'staff'
+    ? { id: 'staff', role: 'STAFF_GUDANG' }
+    : { id: 'admin', role: 'SUPER_ADMIN' };
   return { c, rows, lockWaits, holdLock() { held = true; }, releaseLock() { held = false; } };
 }
+
+test('pallet archive retains history and reserves numbers without touching other batches', () => {
+  const { c, rows } = fakePalletBackend();
+  const data = { sku: 'S1', name: 'Tepung', qty: 24, uom: 'BOX', status: 'AVAILABLE',
+    warehouseId: 'WH-ALL', warehouseName: 'Gudang Umum', checker: 'Petugas',
+    expiry: '2027-01-01', arrival: '2026-12-03', lastCheck: '', notes: '' };
+  const first = { id: 'PLB-1', start: 'PAL-009', count: 2, data };
+  assert.equal(c.executeAction_('savePalletLabelBatch', first).ok, true);
+  const other = { ...first, id: 'PLB-2', start: 'PAL-020' };
+  assert.equal(c.executeAction_('savePalletLabelBatch', other).ok, true);
+  assert.throws(() => c.archivePalletLabelBatch_('PLB-1', { id: 'staff', role: 'STAFF_GUDANG' }), /Super Admin/);
+  assert.throws(() => c.archivePalletLabelBatch_('PLB-missing', { id: 'admin', role: 'SUPER_ADMIN' }), /tidak ditemukan/);
+  const archived = c.archivePalletLabelBatch_('PLB-1', { id: 'admin', role: 'SUPER_ADMIN' }).batch;
+  assert.equal(archived.archivedBy, 'admin');
+  assert.ok(archived.archivedAt);
+  const firstRow = rows[1][0];
+  assert.equal(c.archivePalletLabelBatch_('PLB-1', { id: 'admin', role: 'SUPER_ADMIN' }).batch.archivedAt, archived.archivedAt);
+  assert.equal(rows[1][0], firstRow);
+  assert.equal(JSON.parse(rows[2][0]).archivedAt, undefined);
+  assert.equal(c.executeAction_('savePalletLabelBatch', first).ok, true);
+  assert.match(c.executeAction_('savePalletLabelBatch', { ...first, id: 'PLB-3' }).error, /sudah tersimpan/);
+  assert.equal(c.executeAction_('archivePalletLabelBatch', { id: 'PLB-2' }, 'staff').ok, false);
+  assert.equal(c.executeAction_('archivePalletLabelBatch', { id: 'PLB-2' }, 'admin').ok, false);
+  c.backendAuthorizationComplete_ = () => true;
+  assert.equal(c.executeAction_('archivePalletLabelBatch', { id: 'PLB-2' }, 'staff').ok, false);
+  assert.equal(c.executeAction_('archivePalletLabelBatch', { id: 'PLB-2' }, 'admin').ok, true);
+});
 
 test('label history remains readable during an unrelated database lock but writes stay locked', () => {
   const server = fakePalletBackend();
