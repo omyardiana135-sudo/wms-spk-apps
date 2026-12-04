@@ -2697,24 +2697,24 @@
       }).join('');
       var css = '@page{size:A4 portrait;margin:0}@media print{' +
         '#wms-print-root{width:210mm!important;margin:0!important;padding:0!important}' +
-        '#wms-print-root .pl-label{box-sizing:border-box;width:210mm;height:297mm;padding:10mm;display:flex;flex-direction:column;gap:3mm;break-after:page;page-break-after:always;overflow:hidden}' +
+        '#wms-print-root .pl-label{box-sizing:border-box;width:210mm;height:296mm;padding:8mm;display:flex;flex-direction:column;gap:2mm;break-after:page;page-break-after:always;overflow:hidden}' +
         '#wms-print-root .pl-label:last-child{break-after:auto;page-break-after:auto}' +
         '#wms-print-root header{display:flex;align-items:center;gap:4mm;border-bottom:0.6mm solid #111;padding-bottom:2mm;font-size:11pt}' +
-        '#wms-print-root .pl-heading{flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:2mm}#wms-print-root .pl-heading>div{width:100%;text-align:center}' +
+        '#wms-print-root .pl-heading{flex-direction:row;justify-content:center;text-align:center;gap:4mm}#wms-print-root .pl-heading>div{text-align:center}' +
         '#wms-print-root h1{font-size:18pt;margin:1mm 0 0;text-align:center}' +
-        '#wms-print-root .pl-logo{width:17mm;height:17mm;object-fit:contain}' +
+        '#wms-print-root .pl-logo{width:15mm;height:15mm;object-fit:contain;flex:0 0 15mm}' +
         '#wms-print-root .pl-name,#wms-print-root .pl-field{border:0.4mm solid #111;padding:2mm;display:flex;flex-direction:column;gap:1mm;overflow-wrap:anywhere}' +
         '#wms-print-root .pl-name span,#wms-print-root .pl-field span{font-size:9pt;font-weight:bold}' +
         '#wms-print-root .pl-name{text-align:center;align-items:center}#wms-print-root .pl-name strong{font-size:17pt;text-align:center}' +
         '#wms-print-root .pl-grid{display:grid;grid-template-columns:1fr 1fr;gap:2mm}' +
-        '#wms-print-root .pl-field{min-height:16mm;box-sizing:border-box}#wms-print-root .pl-field strong{font-size:12pt}' +
+        '#wms-print-root .pl-field{min-height:14mm;box-sizing:border-box}#wms-print-root .pl-field strong{font-size:12pt}' +
         '#wms-print-root .pl-record{font-size:9pt}#wms-print-root .pl-record table{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:1mm}' +
-        '#wms-print-root .pl-record th,#wms-print-root .pl-record td{border:0.3mm solid #111;height:5mm;padding:0 1mm;text-align:left}' +
-        '#wms-print-root .pl-bottom{margin-top:auto;display:flex;justify-content:space-between;align-items:end;gap:4mm}' +
+        '#wms-print-root .pl-record th,#wms-print-root .pl-record td{border:0.3mm solid #111;height:4mm;padding:0 1mm;text-align:left}' +
+        '#wms-print-root .pl-bottom{margin-top:auto;display:flex;justify-content:space-between;align-items:end;gap:4mm;flex-shrink:0}' +
         '#wms-print-root .pl-pallet{width:65mm;border:0.3mm solid #111;padding:2mm;display:flex;flex-direction:column;gap:1mm;font-size:9pt;overflow-wrap:anywhere}' +
         '#wms-print-root .pl-pallet strong{font-size:10pt}' +
         '#wms-print-root .pl-date{font-size:9pt}#wms-print-root .pl-qr-block{display:flex;flex-direction:column;align-items:center;font-size:8pt}' +
-        '#wms-print-root .pl-qr{width:40mm;height:40mm;border:2mm solid #fff;image-rendering:pixelated}' +
+        '#wms-print-root .pl-qr{width:35mm;height:35mm;border:1.5mm solid #fff;image-rendering:pixelated}' +
         '#wms-print-root .pl-compact .pl-name strong{font-size:12pt}#wms-print-root .pl-compact .pl-field strong{font-size:9pt}' +
       '}';
       openPrintModal('Label Pallet (' + numbers.length + ')', html, function(root) {
