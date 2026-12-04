@@ -578,12 +578,12 @@ test('vendor template has an instruction sheet and blank category defaults to go
   assert.equal(c.prepareVendorImport([row])[0].record.category, 'BARANG');
 });
 
-test('pallet labels are saved before printing and encode each pallet number in one QR', async () => {
+test('pallet labels save independently from fast printing and include category, GR and supplier', async () => {
   const { c, nodes } = app();
   vm.runInContext(operations, c);
-  const fields = { sku: 'SKU-01', name: 'Tepung', qty: '24', uom: 'BOX', status: 'AVAILABLE',
+  const fields = { category: 'RM', sku: 'SKU-01', name: 'Tepung', qty: '24', uom: 'BOX', status: 'AVAILABLE',
     warehouse: 'wh1', checker: 'Petugas', exp: '2027-01-01', arrival: '2026-12-03',
-    notes: '', 'last-check': '', number: 'PAL-009', count: '3' };
+    notes: '', 'last-check': '', gr: 'GR-009', supplier: 'Supplier A', number: 'PAL-009', count: '3' };
   for (const [key, value] of Object.entries(fields)) nodes['pl-' + key] = { value };
   c.state.warehouseCategories = [{ id: 'wh1', code: 'W1', name: 'Gudang A' }];
   const encoded = [];
@@ -604,10 +604,17 @@ test('pallet labels are saved before printing and encode each pallet number in o
   const form = {};
   c.renderPalletLabel(form);
   assert.doesNotMatch(form.innerHTML, /pl-rack|Kode rak/);
+  assert.match(form.innerHTML, /value="RM" selected/);
+  assert.match(form.innerHTML, /pl-preview/);
+  assert.match(form.innerHTML, /GR \/ Kode Incoming/);
+  assert.match(form.innerHTML, /Supplier \(opsional\)/);
   let printed;
   c.openPrintModal = (title, html, before, css) => { printed = { title, html, css }; };
   c.showToast = () => {};
-  await c.printPalletLabels({ preventDefault() {} });
+  await c.savePalletLabelForm(false);
+  assert.equal(saved.length, 1);
+  assert.equal(printed, undefined);
+  await c.printPalletLabels();
   assert.equal(saved.length, 1);
   assert.deepEqual(encoded.map(item => item.no_pallet), ['PAL-009', 'PAL-010', 'PAL-011']);
   for (const item of encoded) {
@@ -620,6 +627,9 @@ test('pallet labels are saved before printing and encode each pallet number in o
     assert.equal(item.exp, '2027-01-01');
     assert.equal(item.checker, 'Petugas');
     assert.equal(item.keterangan, '');
+    assert.equal(item.kategori, 'RM');
+    assert.equal(item.kode_incoming, 'GR-009');
+    assert.equal(item.supplier, 'Supplier A');
     assert.equal(Object.hasOwn(item, 'rak'), false);
   }
   for (const number of ['PAL-009', 'PAL-010', 'PAL-011']) assert.ok(printed.html.includes(number));
@@ -633,12 +643,33 @@ test('pallet labels are saved before printing and encode each pallet number in o
   assert.ok(printed.html.includes('class="pl-label pl-compact"'));
   nodes['pl-number'].value = 'PAL';
   printed = null;
-  await c.printPalletLabels({ preventDefault() {} });
+  await c.printPalletLabels();
   assert.equal(printed, null);
   nodes['pl-number'].value = 'PAL-009';
   nodes['pl-warehouse'].value = 'missing';
-  await c.printPalletLabels({ preventDefault() {} });
+  await c.printPalletLabels();
   assert.equal(printed, null);
+});
+
+test('pallet label SKU suggestions switch between RM default and FG', () => {
+  const { c, nodes } = app();
+  vm.runInContext(operations, c);
+  c.state.skuMaster = [
+    { sku: 'RM-01', name: 'Raw', materialCategory: 'RAW_MATERIAL' },
+    { sku: 'PM-01', name: 'Packaging', materialCategory: 'PACKAGING_MATERIAL' },
+    { sku: 'FG-01', name: 'Finished', materialCategory: 'FINISHED_GOODS' }
+  ];
+  nodes['pl-category'] = { value: 'RM' };
+  nodes['pl-sku-options'] = { innerHTML: '' };
+  nodes['pl-preview'] = { innerHTML: '' };
+  c.changePalletLabelCategory();
+  assert.match(nodes['pl-sku-options'].innerHTML, /RM-01/);
+  assert.match(nodes['pl-sku-options'].innerHTML, /PM-01/);
+  assert.doesNotMatch(nodes['pl-sku-options'].innerHTML, /FG-01/);
+  nodes['pl-category'].value = 'FG';
+  c.changePalletLabelCategory();
+  assert.match(nodes['pl-sku-options'].innerHTML, /FG-01/);
+  assert.doesNotMatch(nodes['pl-sku-options'].innerHTML, /RM-01|PM-01/);
 });
 
 function fakePalletBackend() {
@@ -762,6 +793,31 @@ test('label batches permit the same pallet number for different SKUs but reject 
   assert.equal(overlappingExtension.ok, false);
   assert.match(overlappingExtension.error, /sudah tersimpan/);
   assert.equal(rows.length, 6);
+});
+
+test('pallet label backend persists RM/FG, incoming GR and optional supplier fields', () => {
+  const { c } = fakePalletBackend();
+  const data = { sku: 'FG-1', name: 'Finished goods', qty: 12, uom: 'BOX', status: 'AVAILABLE',
+    warehouseId: 'WH-ALL', warehouseName: 'Gudang Umum', checker: 'Petugas',
+    expiry: '2027-01-01', arrival: '2026-12-03', lastCheck: '', notes: '',
+    category: 'FG', grCode: 'GR-2026-01', supplierName: 'Supplier Opsional' };
+  const saved = c.executeAction_('savePalletLabelBatch', { id: 'PLB-FG', start: 'FG-001', count: 1, data });
+  assert.equal(saved.ok, true);
+  assert.equal(saved.batch.data.category, 'FG');
+  assert.equal(saved.batch.data.grCode, 'GR-2026-01');
+  assert.equal(saved.batch.data.supplierName, 'Supplier Opsional');
+  const legacyCategory = c.executeAction_('savePalletLabelBatch', {
+    id: 'PLB-RM-DEFAULT', start: 'RM-001', count: 1, data: { ...data, sku: 'RM-1', category: '', grCode: '', supplierName: '' }
+  });
+  assert.equal(legacyCategory.ok, true);
+  assert.equal(legacyCategory.batch.data.category, 'RM');
+  assert.equal(legacyCategory.batch.data.grCode, '');
+  assert.equal(legacyCategory.batch.data.supplierName, '');
+  const invalid = c.executeAction_('savePalletLabelBatch', {
+    id: 'PLB-BAD-CATEGORY', start: 'FG-002', count: 1, data: { ...data, category: 'PM' }
+  });
+  assert.equal(invalid.ok, false);
+  assert.match(invalid.error, /tidak valid/);
 });
 
 test('lost save response retries the same request without reserving more numbers', async () => {
