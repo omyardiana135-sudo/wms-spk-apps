@@ -638,6 +638,7 @@ test('pallet labels save independently from fast printing and include category, 
   assert.match(printed.html, /LABEL PALLET BAHAN BAKU/);
   assert.match(printed.html, /KODE RAK/);
   assert.match(printed.css, /pl-heading[^']*text-align:center/);
+  assert.match(printed.css, /pl-logo\{width:24mm;height:24mm/);
   assert.match(printed.css, /wms-print-root\{width:210mm!important;margin:0!important;padding:0!important\}/);
   assert.match(printed.css, /pl-heading\{flex-direction:row/);
   assert.match(printed.css, /height:296mm/);

@@ -2702,7 +2702,7 @@
         '#wms-print-root header{display:flex;align-items:center;gap:4mm;border-bottom:0.6mm solid #111;padding-bottom:2mm;font-size:11pt}' +
         '#wms-print-root .pl-heading{flex-direction:row;justify-content:center;text-align:center;gap:4mm}#wms-print-root .pl-heading>div{text-align:center}' +
         '#wms-print-root h1{font-size:18pt;margin:1mm 0 0;text-align:center}' +
-        '#wms-print-root .pl-logo{width:15mm;height:15mm;object-fit:contain;flex:0 0 15mm}' +
+        '#wms-print-root .pl-logo{width:24mm;height:24mm;object-fit:contain;flex:0 0 24mm}' +
         '#wms-print-root .pl-name,#wms-print-root .pl-field{border:0.4mm solid #111;padding:2mm;display:flex;flex-direction:column;gap:1mm;overflow-wrap:anywhere}' +
         '#wms-print-root .pl-name span,#wms-print-root .pl-field span{font-size:9pt;font-weight:bold}' +
         '#wms-print-root .pl-name{text-align:center;align-items:center}#wms-print-root .pl-name strong{font-size:17pt;text-align:center}' +
