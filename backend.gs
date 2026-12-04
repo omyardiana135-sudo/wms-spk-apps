@@ -936,7 +936,7 @@ function savePalletLabelBatch_(payload) {
     const source = payload.data || {};
     const data = {};
     ['sku', 'name', 'uom', 'status', 'warehouseId', 'warehouseName', 'checker', 'expiry', 'arrival', 'lastCheck', 'notes',
-      'grCode', 'supplierName'].forEach(function(key) {
+      'grCode', 'supplierName', 'rackCode'].forEach(function(key) {
       data[key] = String(source[key] || '').trim();
     });
     data.category = String(source.category || 'RM').trim().toUpperCase();
@@ -945,7 +945,8 @@ function savePalletLabelBatch_(payload) {
         !data.uom || data.uom.length > 20 || !data.warehouseId || data.warehouseId.length > 100 ||
         !data.warehouseName || data.warehouseName.length > 200 ||
         !data.checker || data.checker.length > 80 || data.notes.length > 150 ||
-        ['RM', 'FG'].indexOf(data.category) === -1 || data.grCode.length > 60 || data.supplierName.length > 120 ||
+        ['RM', 'FG', 'PACKAGING_MATERIAL'].indexOf(data.category) === -1 ||
+        data.grCode.length > 60 || data.supplierName.length > 120 || data.rackCode.length > 60 ||
         !/^\d{4}-\d{2}-\d{2}$/.test(data.expiry) || !/^\d{4}-\d{2}-\d{2}$/.test(data.arrival) ||
         (data.lastCheck && !/^\d{4}-\d{2}-\d{2}$/.test(data.lastCheck)) ||
         ['AVAILABLE', 'QUARANTINE', 'HOLD', 'DAMAGED'].indexOf(data.status) === -1 ||
